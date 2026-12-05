@@ -1,0 +1,24 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repo.
+# Free plan: sleeps after 15 min idle (first sync after that takes ~30-60 s; the app itself
+# still opens instantly from the phone's offline cache). Change plan to "starter" to keep it awake.
+services:
+  - type: web
+    name: gymlog
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: node server/index.mjs
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: GENERATE_SOURCEMAP
+        value: "false"
+      # Postgres connection string from Neon (free): https://neon.tech -> project -> Connection string
+      - key: DATABASE_URL
+        sync: false
+      # Claude API key for the AI calorie counter and weekly coach (optional; AI stays off without it)
+      - key: ANTHROPIC_API_KEY
+        sync: false

@@ -52,13 +52,17 @@ export async function loadPasscode(dataDir, fromEnv) {
     const saved = (await fs.readFile(file, 'utf8')).trim();
     if (saved) return saved;
   } catch {}
-  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alikes (0/O, 1/I/L)
-  const bytes = crypto.randomBytes(12);
-  const chars = [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
-  const code = `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+  const code = generateCode();
   await fs.mkdir(dataDir, { recursive: true });
   await fs.writeFile(file, `${code}\n`, { mode: 0o600 });
   return code;
+}
+
+// e.g. "K7QM-2HXP-9TRB": ~59 bits, no look-alike characters (0/O, 1/I/L).
+export function generateCode() {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const chars = [...crypto.randomBytes(12)].map((b) => alphabet[b % alphabet.length]).join('');
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
 export function safeEqual(a, b) {

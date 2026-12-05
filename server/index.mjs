@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+import { createPgStore } from './pgStorage.mjs';
 import { createStore, loadPasscode, safeEqual } from './storage.mjs';
 import { COACH_SCHEMA, FOOD_SCHEMA, normalizeCoach, normalizeFood } from './schemas.mjs';
 
@@ -24,8 +25,14 @@ const BUILD_DIR = path.join(here, '..', 'build');
 const PORT = Number(process.env.PORT) || 3001;
 const MODEL = 'claude-opus-5-5';
 const DATA_DIR = process.env.DATA_DIR || path.join(here, '..', 'data');
-const PASSCODE = await loadPasscode(DATA_DIR, process.env.APP_PASSCODE);
-const store = createStore(DATA_DIR);
+// Cloud: DATABASE_URL (Postgres). Laptop: a JSON file in DATA_DIR.
+const pgStore = process.env.DATABASE_URL ? await createPgStore(process.env.DATABASE_URL) : null;
+const store = pgStore || createStore(DATA_DIR);
+const PASSCODE = pgStore
+  ? await pgStore.loadPasscode(process.env.APP_PASSCODE)
+  : await loadPasscode(DATA_DIR, process.env.APP_PASSCODE);
+// Public address when hosted (Render sets RENDER_EXTERNAL_URL automatically).
+const PUBLIC_URL = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_B64 = 7 * 1024 * 1024; // ~5 MB image; the app resizes photos well below this
 
@@ -88,6 +95,7 @@ async function askClaude({ system, content, schema }) {
 // ---------------- App ----------------
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1); // behind the host's HTTPS proxy: use the real client IP for rate limits
 app.use(express.json({ limit: '10mb' }));
 
 // Simple in-memory rate limit per IP: protects your API bill.
@@ -122,7 +130,7 @@ const lanUrls = () =>
     .map((n) => `http://${n.address}:${PORT}`);
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, ai: Boolean(process.env.ANTHROPIC_API_KEY), lanUrls: lanUrls() });
+  res.json({ ok: true, ai: Boolean(process.env.ANTHROPIC_API_KEY), lanUrls: PUBLIC_URL ? [] : lanUrls() });
 });
 
 // ---- Sync: one shared document, versioned ----
@@ -210,8 +218,19 @@ app.post('/api/coach', requirePasscode, rateLimit, async (req, res, next) => {
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Serve the production build (npm run build) with SPA fallback.
+// Hashed assets never change: cache for a year. index.html, the service worker and the manifest must stay fresh.
 if (fs.existsSync(BUILD_DIR)) {
-  app.use(express.static(BUILD_DIR, { index: false, maxAge: '1h' }));
+  app.use(
+    express.static(BUILD_DIR, {
+      index: false,
+      setHeaders: (res, file) => {
+        const name = path.basename(file);
+        if (file.includes(`${path.sep}static${path.sep}`)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+        else if (['sw.js', 'index.html', 'asset-manifest.json'].includes(name)) res.set('Cache-Control', 'no-cache');
+        else res.set('Cache-Control', 'public, max-age=3600');
+      },
+    })
+  );
   app.use((req, res) => res.sendFile(path.join(BUILD_DIR, 'index.html')));
 }
 
@@ -224,8 +243,14 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, '0.0.0.0', async () => {
   const pair = (base) => `${base}/#pair=${encodeURIComponent(PASSCODE)}`;
-  console.log(`\nGymLog server running. Data folder: ${DATA_DIR}`);
+  console.log(`\nGymLog server running. Storage: ${pgStore ? 'Postgres (DATABASE_URL)' : DATA_DIR}`);
   console.log(`\n  Sync passcode: ${PASSCODE}`);
+  if (PUBLIC_URL) {
+    console.log(`\n  Open on any device: ${pair(PUBLIC_URL)}`);
+    console.log('\n  Or scan this with your phone camera:\n');
+    console.log(await QRCode.toString(pair(PUBLIC_URL), { type: 'terminal', small: true }));
+    return;
+  }
   console.log(`\n  This computer:  ${pair(`http://localhost:${PORT}`)}`);
   const lan = lanUrls();
   lan.forEach((u) => console.log(`  Your phone:     ${pair(u)}   (same Wi-Fi)`));
