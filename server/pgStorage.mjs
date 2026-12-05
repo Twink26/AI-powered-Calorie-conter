@@ -16,8 +16,20 @@ const SCHEMA = `
     value TEXT NOT NULL
   );`;
 
+// Neon (and libpq) connection strings may carry `channel_binding=require`. The pg driver
+// doesn't read that parameter from the URL, so translate it into the driver option.
+export function pgConfig(connectionString) {
+  const url = new URL(connectionString);
+  const binding = url.searchParams.get('channel_binding');
+  url.searchParams.delete('channel_binding');
+  return {
+    connectionString: url.toString(),
+    enableChannelBinding: binding === 'require' || binding === 'prefer',
+  };
+}
+
 export async function createPgStore(connectionString) {
-  const pool = new pg.Pool({ connectionString, max: 4, idleTimeoutMillis: 30000 });
+  const pool = new pg.Pool({ ...pgConfig(connectionString), max: 4, idleTimeoutMillis: 30000 });
   // Hosted databases (e.g. Neon) suspend when idle and drop idle connections. Without this
   // listener that error would crash the server; the pool simply reconnects on the next query.
   pool.on('error', (err) => console.warn('Postgres idle connection closed:', err.message));

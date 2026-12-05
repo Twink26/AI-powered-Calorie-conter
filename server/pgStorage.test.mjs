@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { createPgStore } from './pgStorage.mjs';
+import { createPgStore, pgConfig } from './pgStorage.mjs';
 
 const url = process.env.TEST_DATABASE_URL;
 const opts = { skip: !url && 'TEST_DATABASE_URL not set' };
@@ -62,4 +62,11 @@ test('pg store: passcode generated once, survives restarts, env wins', opts, asy
   } finally {
     await again.close();
   }
+});
+
+test('pgConfig turns a Neon channel_binding parameter into the driver option', () => {
+  const c = pgConfig('postgresql://u:p@ep-x.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require');
+  assert.equal(c.enableChannelBinding, true);
+  assert.equal(c.connectionString, 'postgresql://u:p@ep-x.ap-southeast-1.aws.neon.tech/neondb?sslmode=require');
+  assert.equal(pgConfig('postgres://u@localhost:5432/db').enableChannelBinding, false);
 });
