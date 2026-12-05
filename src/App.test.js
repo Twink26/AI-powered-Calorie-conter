@@ -5,17 +5,19 @@ import { STORAGE_KEY, todayStr } from './store';
 beforeEach(() => localStorage.clear());
 
 const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEY));
+const nav = (name) => fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name }));
 
 test('renders the dashboard with navigation', () => {
   render(<App />);
-  expect(screen.getByRole('button', { name: /Workout$/ })).toBeInTheDocument();
-  expect(screen.getByText(/Today's plan/)).toBeInTheDocument();
-  expect(screen.getByText(/Maintenance calories/)).toBeInTheDocument();
+  expect(within(screen.getByRole('navigation')).getByRole('button', { name: 'Workout' })).toBeInTheDocument();
+  expect(screen.getByText('Calories')).toBeInTheDocument();
+  expect(screen.getByText('Maintenance')).toBeInTheDocument();
+  expect(screen.getByText(/Use GymLog on your phone too/)).toBeInTheDocument();
 });
 
 test('logs a meal manually and updates the day total', () => {
   render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: /Food$/ }));
+  nav('Food');
   fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Chicken & rice' } });
   fireEvent.change(screen.getByLabelText('Calories (kcal)'), { target: { value: '650' } });
   fireEvent.change(screen.getByLabelText('Protein (g)'), { target: { value: '45' } });
@@ -36,7 +38,7 @@ test('water quick-add on the dashboard is saved for today', () => {
 
 test('a workout in progress survives a reload, and saving keeps only sets with reps', () => {
   const { unmount } = render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: /Workout$/ }));
+  nav('Workout');
   fireEvent.click(screen.getByRole('button', { name: /Empty workout/ }));
   fireEvent.change(screen.getByLabelText('Exercise name'), { target: { value: 'Squat' } });
   fireEvent.change(screen.getByLabelText('Set 1 weight'), { target: { value: '100' } });

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { COMMON_EXERCISES, WEEKDAYS, exerciseNames } from '../store';
+import Icon from './Icon';
 
 // Monday-first display order.
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -35,7 +36,7 @@ function DayCard({ dayIdx, day, isToday, onChange }) {
               aria-label={`Remove ${ex}`}
               onClick={() => onChange({ ...day, exercises: day.exercises.filter((_, k) => k !== i) })}
             >
-              ✕
+              <Icon name="x" size={18} />
             </button>
           </li>
         ))}

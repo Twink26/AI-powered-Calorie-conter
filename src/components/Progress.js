@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { MUSCLE_GROUPS, exerciseHistory, stalledExercises, weeklyMuscleSets, weeklyRate, weightTrend } from '../metrics';
 import { exerciseNames, formatDate, num, round1, shortDate, sortByDateDesc, todayStr, uid } from '../store';
 import { LineChart } from './Charts';
+import Icon from './Icon';
 
 const METRICS = {
   maxWeight: 'Heaviest',
@@ -93,7 +94,7 @@ function BodyWeight({ data, setData }) {
                     aria-label={`Delete weigh-in ${b.date}`}
                     onClick={() => setData((d) => ({ ...d, bodyWeights: d.bodyWeights.filter((x) => x.date !== b.date) }))}
                   >
-                    ✕
+                    <Icon name="x" size={18} />
                   </button>
                 </span>
               </li>
@@ -125,13 +126,14 @@ function MuscleVolume({ data }) {
                 <span className="hbar-fill" style={{ width: `${(v / max) * 100}%` }} />
               </span>
               <span className="hbar-value">
-                {v} {status === 'good' ? '✓' : status === 'low' ? '↓' : status === 'high' ? '↑' : ''}
+                {v}
+                {status !== 'none' && <Icon name={status === 'good' ? 'check' : status === 'low' ? 'down' : 'up'} size={14} className={`st-${status}`} />}
               </span>
             </li>
           );
         })}
       </ul>
-      <p className="muted small">Shaded band = 10–20 sets. ✓ in range · ↓ below · ↑ above</p>
+      <p className="muted small">Shaded band = the 10–20 set range. ✓ in range · ↓ below · ↑ above</p>
     </section>
   );
 }
@@ -216,7 +218,7 @@ function PersonalRecords({ data }) {
                   <strong>{r.name}</strong>{' '}
                   {stalled[r.name] && (
                     <span className="tag warn" title="No new best in the last 3 sessions">
-                      ⚠ Stalled
+                      <Icon name="alert" size={12} /> Stalled
                     </span>
                   )}
                   <div className="muted small">
@@ -239,7 +241,7 @@ function PersonalRecords({ data }) {
           </ul>
           {Object.keys(stalled).length > 0 && (
             <p className="muted small">
-              ⚠ Stalled = no new best in the last 3 sessions. Try a deload (−10% for a week), change the rep range, or check
+              Stalled = no new best in the last 3 sessions. Try a deload (−10% for a week), change the rep range, or check
               sleep and calories.
             </p>
           )}

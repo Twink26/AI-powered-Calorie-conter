@@ -1,5 +1,8 @@
 // Calls to our own server (server/index.mjs), which talks to Claude.
-export async function postJSON(path, body, { passcode, timeoutMs = 90000 } = {}) {
+import { getPasscode } from './sync/useSync';
+
+export async function postJSON(path, body, { timeoutMs = 90000 } = {}) {
+  const passcode = getPasscode();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -28,5 +31,5 @@ export async function postJSON(path, body, { passcode, timeoutMs = 90000 } = {})
   }
 }
 
-export const analyzeFood = (payload, passcode) => postJSON('/api/analyze-food', payload, { passcode });
-export const getCoaching = (summary, passcode) => postJSON('/api/coach', { summary }, { passcode });
+export const analyzeFood = (payload) => postJSON('/api/analyze-food', payload);
+export const getCoaching = (summary) => postJSON('/api/coach', { summary });

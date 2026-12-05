@@ -24,3 +24,6 @@ yarn-error.log*
 
 # secrets
 .env
+
+# synced data + generated passcode (server)
+/data

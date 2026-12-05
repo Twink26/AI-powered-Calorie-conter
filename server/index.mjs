@@ -5,7 +5,9 @@
 //
 // Config (put in .env, see .env.example):
 //   ANTHROPIC_API_KEY   Claude API key (required for AI features)
-//   APP_PASSCODE        optional; if set, AI requests must send it (stops others on your Wi-Fi using your key)
+//   APP_PASSCODE        optional; otherwise one is generated and saved in the data folder.
+//                       Every device needs it once (pair by QR code) to sync or use AI.
+//   DATA_DIR            where synced data is stored (default ./data)
 //   PORT                default 3001
 import express from 'express';
 import Anthropic from '@anthropic-ai/sdk';
@@ -13,13 +15,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
+import { createStore, loadPasscode, safeEqual } from './storage.mjs';
 import { COACH_SCHEMA, FOOD_SCHEMA, normalizeCoach, normalizeFood } from './schemas.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.join(here, '..', 'build');
 const PORT = Number(process.env.PORT) || 3001;
 const MODEL = 'claude-opus-5-5';
-const PASSCODE = process.env.APP_PASSCODE || '';
+const DATA_DIR = process.env.DATA_DIR || path.join(here, '..', 'data');
+const PASSCODE = await loadPasscode(DATA_DIR, process.env.APP_PASSCODE);
+const store = createStore(DATA_DIR);
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_B64 = 7 * 1024 * 1024; // ~5 MB image; the app resizes photos well below this
 
@@ -96,15 +102,51 @@ function rateLimit(req, res, next) {
   next();
 }
 
+// Every API call except /health needs the passcode. Repeated wrong guesses lock the IP out for a while.
+const failures = new Map();
 function requirePasscode(req, res, next) {
-  if (PASSCODE && req.get('x-app-passcode') !== PASSCODE) {
-    return res.status(401).json({ error: 'Wrong or missing app passcode. Set it in Settings.' });
+  const now = Date.now();
+  const recent = (failures.get(req.ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+  if (recent.length >= 10) return res.status(429).json({ error: 'Too many wrong passcodes. Try again in 15 minutes.' });
+  if (!safeEqual(req.get('x-app-passcode') || '', PASSCODE)) {
+    failures.set(req.ip, [...recent, now]);
+    return res.status(401).json({ error: 'This device is not connected. Enter the sync passcode in Settings.' });
   }
   next();
 }
 
+const lanUrls = () =>
+  Object.values(os.networkInterfaces())
+    .flat()
+    .filter((n) => n && n.family === 'IPv4' && !n.internal)
+    .map((n) => `http://${n.address}:${PORT}`);
+
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, ai: Boolean(process.env.ANTHROPIC_API_KEY), passcodeRequired: Boolean(PASSCODE) });
+  res.json({ ok: true, ai: Boolean(process.env.ANTHROPIC_API_KEY), lanUrls: lanUrls() });
+});
+
+// ---- Sync: one shared document, versioned ----
+app.get('/api/sync', requirePasscode, async (req, res, next) => {
+  try {
+    res.json(await store.get());
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/sync', requirePasscode, async (req, res, next) => {
+  try {
+    const { doc, baseVersion } = req.body || {};
+    const valid =
+      doc && typeof doc === 'object' && !Array.isArray(doc) &&
+      ['workouts', 'meals', 'bodyWeights'].every((k) => doc[k] === undefined || Array.isArray(doc[k]));
+    if (!valid || !Number.isInteger(baseVersion)) throw new HttpError(400, 'Invalid sync data.');
+    const result = await store.put(doc, baseVersion);
+    if (result.conflict) return res.status(409).json({ error: 'Changed on another device', version: result.version });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
 });
 
 const FOOD_SYSTEM = `You are a nutrition estimator inside a fitness app. The user shows a photo of their meal and/or describes it.
@@ -180,13 +222,17 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status === 500 ? 'Something went wrong on the server.' : err.message });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`GymLog server running:`);
-  console.log(`  On this computer:  http://localhost:${PORT}`);
-  Object.values(os.networkInterfaces())
-    .flat()
-    .filter((n) => n && n.family === 'IPv4' && !n.internal)
-    .forEach((n) => console.log(`  On your phone:     http://${n.address}:${PORT}   (same Wi-Fi)`));
+app.listen(PORT, '0.0.0.0', async () => {
+  const pair = (base) => `${base}/#pair=${encodeURIComponent(PASSCODE)}`;
+  console.log(`\nGymLog server running. Data folder: ${DATA_DIR}`);
+  console.log(`\n  Sync passcode: ${PASSCODE}`);
+  console.log(`\n  This computer:  ${pair(`http://localhost:${PORT}`)}`);
+  const lan = lanUrls();
+  lan.forEach((u) => console.log(`  Your phone:     ${pair(u)}   (same Wi-Fi)`));
+  if (lan[0]) {
+    console.log('\n  Or scan this with your phone camera to open and connect:\n');
+    console.log(await QRCode.toString(pair(lan[0]), { type: 'terminal', small: true }));
+  }
   if (!fs.existsSync(BUILD_DIR)) console.log('  (No build found: run "npm run build" to serve the app from here.)');
   if (!process.env.ANTHROPIC_API_KEY) console.log('  AI features are off: set ANTHROPIC_API_KEY in .env');
 });

@@ -1,5 +1,6 @@
 // Data layer: everything is persisted to the browser's localStorage.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { mergeDocs, sameDoc, stampChanges } from './sync/merge';
 
 export const STORAGE_KEY = 'gymtracker.v1';
 
@@ -27,7 +28,6 @@ export const DEFAULT_SETTINGS = {
   repMin: 8,
   repMax: 12,
   restSeconds: 90,
-  passcode: '',
   lastBackupAt: null,
 };
 
@@ -49,6 +49,8 @@ export const DEFAULT_DATA = {
   daily: {}, // date -> { water (ml), sleep (hours) }
   draft: null, // in-progress workout, survives refresh / phone locking
   coach: null, // { date, result } last AI weekly review
+  deleted: {}, // sync tombstones: id -> deletedAt
+  meta: {}, // sync: settings/plan/coach -> updatedAt
 };
 
 export function normalizeData(parsed) {
@@ -62,6 +64,8 @@ export function normalizeData(parsed) {
     meals: Array.isArray(parsed.meals) ? parsed.meals : [],
     bodyWeights: Array.isArray(parsed.bodyWeights) ? parsed.bodyWeights : [],
     daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
+    deleted: parsed.deleted && typeof parsed.deleted === 'object' ? parsed.deleted : {},
+    meta: parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {},
   };
 }
 
@@ -75,7 +79,21 @@ function loadData() {
 }
 
 export function useGymData() {
-  const [data, setData] = useState(loadData);
+  const [data, setRaw] = useState(loadData);
+  // Every local change is stamped (updatedAt / tombstones) so it can be synced and merged.
+  const setData = useCallback(
+    (update) => setRaw((prev) => stampChanges(prev, typeof update === 'function' ? update(prev) : update)),
+    []
+  );
+  // Data arriving from the server is merged in without re-stamping.
+  const applyRemote = useCallback(
+    (remote) =>
+      setRaw((prev) => {
+        const next = normalizeData({ ...mergeDocs(prev, remote), draft: prev.draft });
+        return sameDoc(next, prev) ? prev : next;
+      }),
+    []
+  );
   const [saveError, setSaveError] = useState(null);
   useEffect(() => {
     try {
@@ -86,7 +104,7 @@ export function useGymData() {
       setSaveError(e?.name === 'QuotaExceededError' ? 'Storage is full.' : 'Could not save data on this device.');
     }
   }, [data]);
-  return [data, setData, saveError];
+  return [data, setData, saveError, applyRemote];
 }
 
 export function storageBytes() {

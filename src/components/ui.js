@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Icon from './Icon';
 
 export function Meter({ value, goal, over = false }) {
   const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
@@ -56,7 +57,9 @@ export function RestTimer({ endsAt, onChange }) {
   const ss = String(left % 60).padStart(2, '0');
   return (
     <div className={`rest-timer${left === 0 ? ' done' : ''}`} role="timer" aria-live="polite">
-      <span className="rest-label">{left === 0 ? 'Rest over. Next set!' : 'Rest'}</span>
+      <span className="rest-label">
+        <Icon name="timer" size={18} /> {left === 0 ? 'Rest over. Next set!' : 'Rest'}
+      </span>
       <span className="rest-time">
         {mm}:{ss}
       </span>
@@ -68,4 +71,46 @@ export function RestTimer({ endsAt, onChange }) {
       </button>
     </div>
   );
+}
+
+// Circular progress ring. Text in the middle carries the value, so colour is never the only cue.
+export function Ring({ value, goal, label, unit, color, size = 96, stroke = 10, decimals = 0 }) {
+  const fmt = (v) => (decimals ? v.toFixed(decimals) : Math.round(v).toLocaleString());
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const pct = goal > 0 ? Math.min(1, value / goal) : 0;
+  return (
+    <div className="ring" style={{ '--ring-color': color }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle className="ring-track" cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} />
+        <circle
+          className="ring-fill"
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          strokeWidth={stroke}
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - pct)}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </svg>
+      <div className="ring-center">
+        <strong>{fmt(value)}</strong>
+        <span>
+          / {fmt(goal)}
+          {unit}
+        </span>
+      </div>
+      <div className="ring-label">{label}</div>
+    </div>
+  );
+}
+
+export function timeAgo(ts) {
+  if (!ts) return '';
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
 }

@@ -12,6 +12,7 @@ import {
   weekdayOf,
 } from '../store';
 import { RestTimer } from './ui';
+import Icon from './Icon';
 
 const emptySet = () => ({ weight: '', reps: '', target: '', done: false });
 
@@ -177,7 +178,7 @@ function WorkoutEditor({ data, setData, onDone }) {
           </label>
         </div>
         <div className="muted small">
-          {doneSets}/{totalSets} sets done · tap ✓ after each set to start the rest timer
+          {doneSets}/{totalSets} sets done · tick each set to start the rest timer
         </div>
       </div>
 
@@ -206,10 +207,10 @@ function WorkoutEditor({ data, setData, onDone }) {
               />
               <div className="exercise-actions">
                 <button type="button" className="icon-btn" aria-label="Move up" onClick={() => moveEx(idx, -1)}>
-                  ↑
+                  <Icon name="up" size={18} />
                 </button>
                 <button type="button" className="icon-btn" aria-label="Move down" onClick={() => moveEx(idx, 1)}>
-                  ↓
+                  <Icon name="down" size={18} />
                 </button>
                 <button
                   type="button"
@@ -217,18 +218,24 @@ function WorkoutEditor({ data, setData, onDone }) {
                   aria-label="Remove exercise"
                   onClick={() => setW((cur) => ({ ...cur, exercises: cur.exercises.filter((e) => e.id !== ex.id) }))}
                 >
-                  ✕
+                  <Icon name="x" size={18} />
                 </button>
               </div>
             </div>
             <div className="exercise-meta">
               {ex.name && <span className="tag">{muscleFor(ex.name)}</span>}
-              {isPR && <span className="badge">★ New PR</span>}
+              {isPR && (
+                <span className="badge">
+                  <Icon name="trophy" size={12} /> New PR
+                </span>
+              )}
             </div>
             {sug && (
               <div className={`suggestion${sug.increase ? ' up' : ''}`}>
-                {sug.increase ? '⬆️' : '💡'} {sug.note}
-                <span className="muted"> (last: {formatDate(sug.lastDate)})</span>
+                <Icon name={sug.increase ? 'trendUp' : 'target'} size={16} />
+                <span>
+                  {sug.note} <span className="muted">Last: {formatDate(sug.lastDate)}</span>
+                </span>
               </div>
             )}
 
@@ -265,7 +272,7 @@ function WorkoutEditor({ data, setData, onDone }) {
                   aria-pressed={s.done}
                   onClick={() => toggleDone(ex, i)}
                 >
-                  ✓
+                  <Icon name="check" size={20} strokeWidth={3} />
                 </button>
               </div>
             ))}
@@ -318,7 +325,7 @@ function WorkoutEditor({ data, setData, onDone }) {
           Discard
         </button>
         <button type="submit" className="btn grow">
-          ✓ Finish & save
+          <Icon name="check" size={18} /> Finish & save
         </button>
       </div>
 
@@ -390,7 +397,9 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
       <h1>Workouts</h1>
       <div className="start-grid">
         <button className="btn big" onClick={() => start(true)} disabled={!todayPlan?.exercises?.length}>
-          ▶ Start today's plan
+          <span className="row center">
+            <Icon name="play" size={18} /> Start today's plan
+          </span>
           <span className="btn-sub">{todayPlan?.exercises?.length ? todayPlan.name : 'Rest day'}</span>
         </button>
         <button className="btn big ghost" onClick={() => start(false)}>
@@ -420,14 +429,14 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
                 </div>
               </div>
               <div className="row">
-                <button className="btn small ghost" onClick={() => repeat(w)} title="Do this workout again today">
-                  Repeat
+                <button className="icon-btn" onClick={() => repeat(w)} aria-label="Repeat this workout today" title="Repeat today">
+                  <Icon name="repeat" size={18} />
                 </button>
-                <button className="btn small ghost" onClick={() => editExisting(w)}>
-                  Edit
+                <button className="icon-btn" onClick={() => editExisting(w)} aria-label="Edit workout" title="Edit">
+                  <Icon name="edit" size={18} />
                 </button>
                 <button className="icon-btn danger" aria-label="Delete workout" onClick={() => deleteWorkout(w.id)}>
-                  🗑
+                  <Icon name="trash" size={18} />
                 </button>
               </div>
             </div>
@@ -437,7 +446,11 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
                 const pr = hist[ex.name] > 0 && best > hist[ex.name];
                 return (
                   <li key={ex.id}>
-                    <strong>{ex.name}</strong> {pr && <span className="badge">★ PR</span>}
+                    <strong>{ex.name}</strong> {pr && (
+                      <span className="badge">
+                        <Icon name="trophy" size={11} /> PR
+                      </span>
+                    )}
                     <div>
                       {ex.sets.map((s, i) => (
                         <span className="set-pill" key={i}>
@@ -449,7 +462,7 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
                 );
               })}
             </ul>
-            {w.notes && <p className="muted small">📝 {w.notes}</p>}
+            {w.notes && <p className="muted small note">“{w.notes}”</p>}
           </section>
         );
       })}

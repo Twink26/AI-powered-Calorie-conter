@@ -24,8 +24,11 @@ A phone-first app that tracks your training, food, body weight and recovery, and
 - Sleep check-in.
 - **✨ AI weekly coach**: a short review of your last 7 days with what's working and what to fix.
 
-**Data**
-- Stored on the device (localStorage), works without an account. Weekly backup reminder, download/restore as JSON, storage usage shown in Settings.
+**Sync between phone and laptop**
+- Each device keeps its own copy (fast, works offline) and syncs with your GymLog server in the background: on open, when the app comes back to the foreground, after every change, and every minute.
+- Records merge one by one (newest edit wins, deletions carry over), so logging on two devices never overwrites anything.
+- Connect a device by scanning the QR code (Settings → Sync, or the server window) or typing the sync passcode.
+- Download/restore a JSON backup any time from Settings.
 
 ## Setup
 
@@ -45,6 +48,9 @@ Get an API key at https://platform.claude.com (API keys). It goes in `.env` on t
 | `npm start` + `npm run server` | Development: hot reload on :3000, AI calls go to :3001. |
 | `npm test` / `npm run test:server` | App tests / server tests. |
 
+When the server starts it prints a **sync passcode**, links, and a **QR code**. Scan the QR code with your phone camera (same Wi-Fi) to open GymLog already connected. On the laptop, open the "This computer" link once.
+The passcode is generated on first run and saved in `data/passcode.txt` (or set `APP_PASSCODE` in `.env`). Synced data lives in `data/` (ignored by git).
+
 On your phone, use the browser's **Add to Home Screen** so it opens full-screen like an app.
 Add `/?demo` to the URL on an empty app to load 4 weeks of sample data.
 
@@ -52,10 +58,12 @@ Add `/?demo` to the URL on an empty app to load 4 weeks of sample data.
 
 ```
 src/            React app (no router; tabs)
-  store.js      data model + localStorage persistence
+  store.js      data model + localStorage persistence (every change is stamped for sync)
+  sync/         merge.js (record-level merge, tombstones) + useSync.js (pull, merge, push)
   metrics.js    all derived numbers (trend, TDEE, overload, muscle sets…) – pure + unit-tested
   components/   pages and UI
 server/         Express server: serves the build, proxies AI requests to Claude
-  index.mjs     /api/analyze-food, /api/coach (structured JSON outputs, rate-limited, optional passcode)
+  index.mjs     /api/sync, /api/analyze-food, /api/coach (passcode-protected, rate-limited)
+  storage.mjs   versioned file storage (stale writes get 409), passcode generation
   schemas.mjs   JSON schemas + normalizers (totals are recomputed, never trusted from the model)
 ```

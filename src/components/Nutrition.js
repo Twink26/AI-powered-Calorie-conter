@@ -4,6 +4,7 @@ import { MEAL_TYPES, addDays, formatDate, getDaily, num, round1, setDaily, short
 import { BarChart } from './Charts';
 import FoodScanner, { mealTypeForNow } from './FoodScanner';
 import { Meter } from './ui';
+import Icon from './Icon';
 
 export function WaterCard({ data, setData, date }) {
   const goal = num(data.settings.waterGoal) || 3000;
@@ -12,7 +13,9 @@ export function WaterCard({ data, setData, date }) {
   return (
     <section className="card">
       <div className="row between">
-        <h2>💧 Water</h2>
+        <h2 className="h-icon">
+          <Icon name="droplet" size={18} className="c-water" /> Water
+        </h2>
         <span className="muted small">
           {(water / 1000).toFixed(2)} / {(goal / 1000).toFixed(1)} L
         </span>
@@ -102,7 +105,7 @@ export default function Nutrition({ data, setData }) {
         <h1>Nutrition</h1>
         <div className="row date-nav">
           <button className="icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>
-            ‹
+            <Icon name="left" />
           </button>
           <input type="date" aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
           <button
@@ -111,15 +114,26 @@ export default function Nutrition({ data, setData }) {
             disabled={date >= todayStr()}
             onClick={() => setDate(addDays(date, 1))}
           >
-            ›
+            <Icon name="right" />
           </button>
         </div>
       </div>
 
-      <button className="btn big scan-cta" onClick={() => setScanning(true)}>
-        📷 Snap your food — AI counts the calories
+      <button className="scan-cta" onClick={() => setScanning(true)}>
+        <span className="scan-cta-icon">
+          <Icon name="camera" size={26} />
+        </span>
+        <span className="grow">
+          <strong>Snap your food</strong>
+          <span>AI counts the calories and protein</span>
+        </span>
+        <Icon name="sparkles" size={22} />
       </button>
-      {toast && <p className="notice ok">✓ {toast}</p>}
+      {toast && (
+        <p className="notice ok">
+          <Icon name="check" size={18} /> {toast}
+        </p>
+      )}
 
       <section className="card">
         <div className="macro-grid">
@@ -144,7 +158,7 @@ export default function Nutrition({ data, setData }) {
             </div>
             <Meter value={totals.protein} goal={proGoal} />
             <div className="stat-sub">
-              {totals.protein < proGoal ? `${Math.round(proGoal - totals.protein)} g to go` : 'Goal reached ✓'}
+              {totals.protein < proGoal ? `${Math.round(proGoal - totals.protein)} g to go` : 'Goal reached'}
             </div>
           </div>
         </div>
@@ -191,7 +205,7 @@ export default function Nutrition({ data, setData }) {
                       <div className="row center">
                         <strong className="nowrap">{num(m.calories)} kcal</strong>
                         <button className="icon-btn danger" aria-label={`Remove ${m.name}`} onClick={() => removeMeal(m.id)}>
-                          ✕
+                          <Icon name="x" size={18} />
                         </button>
                       </div>
                     </li>

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { analyzeFood } from '../api';
 import { resizeImage } from '../imageUtils';
 import { MEAL_TYPES, num, round1, uid } from '../store';
+import { getPasscode } from '../sync/useSync';
+import Icon from './Icon';
 
 export function mealTypeForNow() {
   const h = new Date().getHours();
@@ -55,10 +57,7 @@ export default function FoodScanner({ data, setData, date, onClose }) {
     setStatus('loading');
     setError('');
     try {
-      const res = await analyzeFood(
-        { image: photo?.base64, mediaType: photo?.mediaType, description },
-        data.settings.passcode
-      );
+      const res = await analyzeFood({ image: photo?.base64, mediaType: photo?.mediaType, description });
       setResult(res);
       setItems(res.items.map((i) => ({ ...i, id: uid() })));
       setPortion(1);
@@ -103,31 +102,50 @@ export default function FoodScanner({ data, setData, date, onClose }) {
     <div className="sheet-backdrop" onClick={() => onClose(0)}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="AI food scanner" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
-          <h2>📷 AI food scanner</h2>
+          <div>
+            <h2>
+              <Icon name="sparkles" size={20} /> AI calorie counter
+            </h2>
+            <p className="muted small">Snap your plate. AI estimates calories and macros.</p>
+          </div>
           <button className="icon-btn" aria-label="Close" onClick={() => onClose(0)}>
-            ✕
+            <Icon name="x" />
           </button>
         </div>
 
+        {aiReady && !getPasscode() && (
+          <p className="notice warn">
+            <Icon name="lock" size={18} />
+            <span>Connect this device first in Settings → Sync. AI uses the same passcode.</span>
+          </p>
+        )}
         {aiReady === 'no-key' && (
           <p className="notice warn">
-            AI isn't set up yet: add your <code>ANTHROPIC_API_KEY</code> to the <code>.env</code> file and restart the server.
+            <Icon name="alert" size={18} />
+            <span>
+              AI isn't set up yet: add your <code>ANTHROPIC_API_KEY</code> to the <code>.env</code> file and restart the server.
+            </span>
           </p>
         )}
         {aiReady === 'no-server' && (
           <p className="notice warn">
-            The app server isn't running, so AI can't be reached. Start it with <code>npm run server</code>.
+            <Icon name="alert" size={18} />
+            <span>
+              The app server isn't running, so AI can't be reached. Start it with <code>npm run server</code>.
+            </span>
           </p>
         )}
 
         {status !== 'done' && (
           <>
             <div className="scan-buttons">
-              <button className="btn big" onClick={() => cameraRef.current?.click()}>
-                📷 Take photo
+              <button className="scan-tile primary" onClick={() => cameraRef.current?.click()}>
+                <Icon name="camera" size={28} />
+                Take photo
               </button>
-              <button className="btn big ghost" onClick={() => galleryRef.current?.click()}>
-                🖼️ From gallery
+              <button className="scan-tile" onClick={() => galleryRef.current?.click()}>
+                <Icon name="image" size={28} />
+                From gallery
               </button>
               <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
               <input ref={galleryRef} type="file" accept="image/*" hidden onChange={pick} />
@@ -136,7 +154,7 @@ export default function FoodScanner({ data, setData, date, onClose }) {
               <div className="scan-preview">
                 <img src={photo.dataUrl} alt="Your meal" />
                 <button className="icon-btn" aria-label="Remove photo" onClick={() => setPhoto(null)}>
-                  ✕
+                  <Icon name="x" />
                 </button>
               </div>
             )}
@@ -160,7 +178,9 @@ export default function FoodScanner({ data, setData, date, onClose }) {
                   <span className="spinner" aria-hidden="true" /> Analyzing… (5–20 s)
                 </>
               ) : (
-                '✨ Estimate calories'
+                <>
+                  <Icon name="sparkles" size={18} /> Estimate calories
+                </>
               )}
             </button>
           </>
@@ -181,10 +201,15 @@ export default function FoodScanner({ data, setData, date, onClose }) {
           <div className="scan-result">
             <div className="row wrap between">
               <span className={`confidence ${result.confidence}`}>
-                {result.confidence === 'high' ? '●●●' : result.confidence === 'medium' ? '●●○' : '●○○'} {result.confidence} confidence
+                <span className="conf-bars" aria-hidden="true">
+                  <i className="on" />
+                  <i className={result.confidence !== 'low' ? 'on' : ''} />
+                  <i className={result.confidence === 'high' ? 'on' : ''} />
+                </span>
+                {result.confidence} confidence
               </span>
               <button className="btn small ghost" onClick={() => setStatus('idle')}>
-                ↺ Redo
+                <Icon name="refresh" size={14} /> Redo
               </button>
             </div>
             {result.notes && <p className="muted small">{result.notes}</p>}
@@ -216,7 +241,7 @@ export default function FoodScanner({ data, setData, date, onClose }) {
                       aria-label={`Remove ${i.name}`}
                       onClick={() => setItems((l) => l.filter((x) => x.id !== i.id))}
                     >
-                      ✕
+                      <Icon name="x" size={18} />
                     </button>
                   </div>
                   {i.portion && <div className="muted small">{i.portion}</div>}
