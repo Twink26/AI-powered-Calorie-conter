@@ -1,12 +1,14 @@
 {
-  "name": "calorie-counter",
+  "name": "gymlog",
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^13.5.0",
+    "express": "^5.3.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-scripts": "5.0.1",
@@ -14,8 +16,11 @@
   },
   "scripts": {
     "start": "react-scripts start",
+    "server": "node --env-file-if-exists=.env server/index.mjs",
+    "phone": "react-scripts build && node --env-file-if-exists=.env server/index.mjs",
     "build": "react-scripts build",
     "test": "react-scripts test",
+    "test:server": "node --test server/*.test.mjs",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
@@ -35,5 +40,6 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
-  }
+  },
+  "proxy": "http://localhost:3001"
 }

@@ -1,0 +1,192 @@
+// GymLog server: serves the built React app and proxies AI requests to Claude,
+// so the API key never reaches the browser/phone.
+//
+//   npm run server        -> http://localhost:3001 (and your LAN IP for your phone)
+//
+// Config (put in .env, see .env.example):
+//   ANTHROPIC_API_KEY   Claude API key (required for AI features)
+//   APP_PASSCODE        optional; if set, AI requests must send it (stops others on your Wi-Fi using your key)
+//   PORT                default 3001
+import express from 'express';
+import Anthropic from '@anthropic-ai/sdk';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { COACH_SCHEMA, FOOD_SCHEMA, normalizeCoach, normalizeFood } from './schemas.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const BUILD_DIR = path.join(here, '..', 'build');
+const PORT = Number(process.env.PORT) || 3001;
+const MODEL = 'claude-opus-5-5';
+const PASSCODE = process.env.APP_PASSCODE || '';
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_IMAGE_B64 = 7 * 1024 * 1024; // ~5 MB image; the app resizes photos well below this
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let client = null;
+function getClient() {
+  if (!client) {
+    try {
+      client = new Anthropic();
+    } catch {
+      throw new HttpError(503, 'AI is not set up yet. Add ANTHROPIC_API_KEY to the .env file and restart the server.');
+    }
+  }
+  return client;
+}
+
+// One structured-output request. Returns the parsed JSON object.
+async function askClaude({ system, content, schema }) {
+  let response;
+  try {
+    response = await getClient().beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      // If the model declines, the API retries on a fallback model in the same call.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+      system,
+      messages: [{ role: 'user', content }],
+    });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+      throw new HttpError(503, 'The Claude API key was rejected. Check ANTHROPIC_API_KEY in .env.');
+    }
+    if (err instanceof Anthropic.RateLimitError) throw new HttpError(429, 'Too many AI requests right now. Try again in a minute.');
+    if (err instanceof Anthropic.BadRequestError) throw new HttpError(400, `AI request rejected: ${err.message}`);
+    if (err instanceof Anthropic.APIConnectionError) throw new HttpError(502, 'Could not reach the Claude API. Check your internet connection.');
+    if (err instanceof Anthropic.APIError) throw new HttpError(502, `Claude API error (${err.status}).`);
+    // Missing credentials surface as a plain Error from the SDK.
+    if (/api.?key|auth|credential/i.test(String(err?.message))) {
+      throw new HttpError(503, 'AI is not set up yet. Add ANTHROPIC_API_KEY to the .env file and restart the server.');
+    }
+    throw err;
+  }
+
+  if (response.stop_reason === 'refusal') throw new HttpError(422, 'The AI could not help with this request.');
+  if (response.stop_reason === 'max_tokens') throw new HttpError(502, 'The AI response was cut off. Try again.');
+  const text = response.content.find((b) => b.type === 'text')?.text;
+  if (!text) throw new HttpError(502, 'The AI returned an empty response.');
+  return JSON.parse(text);
+}
+
+// ---------------- App ----------------
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '10mb' }));
+
+// Simple in-memory rate limit per IP: protects your API bill.
+const hits = new Map();
+function rateLimit(req, res, next) {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const list = (hits.get(req.ip) || []).filter((t) => now - t < windowMs);
+  if (list.length >= 40) return res.status(429).json({ error: 'Too many AI requests. Wait a few minutes.' });
+  list.push(now);
+  hits.set(req.ip, list);
+  next();
+}
+
+function requirePasscode(req, res, next) {
+  if (PASSCODE && req.get('x-app-passcode') !== PASSCODE) {
+    return res.status(401).json({ error: 'Wrong or missing app passcode. Set it in Settings.' });
+  }
+  next();
+}
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, ai: Boolean(process.env.ANTHROPIC_API_KEY), passcodeRequired: Boolean(PASSCODE) });
+});
+
+const FOOD_SYSTEM = `You are a nutrition estimator inside a fitness app. The user shows a photo of their meal and/or describes it.
+Identify each distinct food item and estimate its portion and nutrition (calories in kcal, protein, carbs and fat in grams).
+- Judge portion size from visual cues: plate and bowl size, utensils, hands, packaging. Use any quantities the user states over your visual guess.
+- Recognise dishes from all cuisines, including South Asian home food (roti, dal, rice, sabzi, paneer, idli, dosa, curd).
+- Count cooking oil, ghee, butter and sauces that are visibly present; they are often the largest hidden source of calories.
+- Name items in plain, short words ("Chicken curry", not a description of the plate).
+- Set is_food to false and return no items if the image clearly contains no food or drink.
+- confidence: "high" when items and portions are clear, "low" when the portion or the dish is hard to judge.
+- notes: one short sentence on the main assumption you made (e.g. portion size or cooking method), or an empty string.`;
+
+app.post('/api/analyze-food', requirePasscode, rateLimit, async (req, res, next) => {
+  try {
+    const { image, mediaType, description } = req.body || {};
+    const desc = typeof description === 'string' ? description.trim().slice(0, 1000) : '';
+    if (!image && !desc) throw new HttpError(400, 'Send a photo or a description of the food.');
+
+    const content = [];
+    if (image) {
+      if (typeof image !== 'string' || image.length > MAX_IMAGE_B64) throw new HttpError(413, 'Photo is too large.');
+      if (!IMAGE_TYPES.includes(mediaType)) throw new HttpError(400, 'Unsupported image type.');
+      content.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data: image } });
+    }
+    content.push({
+      type: 'text',
+      text: desc
+        ? `${image ? 'Estimate the nutrition of the food in this photo.' : 'Estimate the nutrition of this meal.'}\nUser's description: ${desc}`
+        : 'Estimate the nutrition of the food in this photo.',
+    });
+
+    const raw = await askClaude({ system: FOOD_SYSTEM, content, schema: FOOD_SCHEMA });
+    res.json(normalizeFood(raw));
+  } catch (err) {
+    next(err);
+  }
+});
+
+const COACH_SYSTEM = `You are a supportive, evidence-based strength and nutrition coach inside a gym tracking app.
+You receive a JSON summary of the user's last 7 days: training, body weight trend, nutrition, sleep and water, plus their goals.
+Give short, specific feedback grounded only in these numbers. Do not invent data; if something was not logged, say so as a focus point.
+Use the user's units. Keep each bullet under 25 words. No medical advice beyond general fitness guidance.`;
+
+app.post('/api/coach', requirePasscode, rateLimit, async (req, res, next) => {
+  try {
+    const summary = req.body?.summary;
+    if (!summary || typeof summary !== 'object') throw new HttpError(400, 'Missing weekly summary.');
+    const json = JSON.stringify(summary);
+    if (json.length > 20000) throw new HttpError(413, 'Summary is too large.');
+    const raw = await askClaude({
+      system: COACH_SYSTEM,
+      content: [{ type: 'text', text: `Here is my week:\n${json}` }],
+      schema: COACH_SCHEMA,
+    });
+    res.json(normalizeCoach(raw));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+// Serve the production build (npm run build) with SPA fallback.
+if (fs.existsSync(BUILD_DIR)) {
+  app.use(express.static(BUILD_DIR, { index: false, maxAge: '1h' }));
+  app.use((req, res) => res.sendFile(path.join(BUILD_DIR, 'index.html')));
+}
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = err.status || (err.type === 'entity.too.large' ? 413 : 500);
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status === 500 ? 'Something went wrong on the server.' : err.message });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`GymLog server running:`);
+  console.log(`  On this computer:  http://localhost:${PORT}`);
+  Object.values(os.networkInterfaces())
+    .flat()
+    .filter((n) => n && n.family === 'IPv4' && !n.internal)
+    .forEach((n) => console.log(`  On your phone:     http://${n.address}:${PORT}   (same Wi-Fi)`));
+  if (!fs.existsSync(BUILD_DIR)) console.log('  (No build found: run "npm run build" to serve the app from here.)');
+  if (!process.env.ANTHROPIC_API_KEY) console.log('  AI features are off: set ANTHROPIC_API_KEY in .env');
+});
