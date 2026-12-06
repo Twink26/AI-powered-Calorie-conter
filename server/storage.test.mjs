@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createStore, loadPasscode, safeEqual } from './storage.mjs';
+import { createStore, loadPasscode, passcodeMatches, safeEqual } from './storage.mjs';
 
 const tmpDir = () => fs.mkdtemp(path.join(os.tmpdir(), 'gymlog-'));
 
@@ -34,4 +34,12 @@ test('passcode is generated once and then reused; env value wins', async () => {
   assert.equal(await loadPasscode(dir, 'from-env'), 'from-env');
   assert.equal(safeEqual(a, a), true);
   assert.equal(safeEqual(a, 'nope'), false);
+});
+
+test('passcodes match regardless of case and surrounding spaces', () => {
+  assert.equal(passcodeMatches('BLUE-OTTER-7731-LIFT', 'Blue-otter-7731-lift'), true);
+  assert.equal(passcodeMatches('  blue-otter-7731-lift ', 'Blue-otter-7731-lift'), true);
+  assert.equal(passcodeMatches('Blue-otter-7731-lifx', 'Blue-otter-7731-lift'), false);
+  assert.equal(passcodeMatches('', ''), false);
+  assert.equal(passcodeMatches(undefined, 'ABCD-EFGH-JKLM'), false);
 });

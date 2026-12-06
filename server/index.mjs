@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { createPgStore } from './pgStorage.mjs';
-import { createStore, loadPasscode, safeEqual } from './storage.mjs';
+import { createStore, loadPasscode, passcodeMatches } from './storage.mjs';
 import { COACH_SCHEMA, FOOD_SCHEMA, normalizeCoach, normalizeFood } from './schemas.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -116,7 +116,7 @@ function requirePasscode(req, res, next) {
   const now = Date.now();
   const recent = (failures.get(req.ip) || []).filter((t) => now - t < 15 * 60 * 1000);
   if (recent.length >= 10) return res.status(429).json({ error: 'Too many wrong passcodes. Try again in 15 minutes.' });
-  if (!safeEqual(req.get('x-app-passcode') || '', PASSCODE)) {
+  if (!passcodeMatches(req.get('x-app-passcode'), PASSCODE)) {
     failures.set(req.ip, [...recent, now]);
     return res.status(401).json({ error: 'This device is not connected. Enter the sync passcode in Settings.' });
   }

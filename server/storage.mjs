@@ -65,6 +65,12 @@ export function generateCode() {
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
+// Passcodes are compared ignoring case and surrounding spaces (easier to type on a phone).
+export function passcodeMatches(given, expected) {
+  const norm = (s) => String(s || '').trim().toUpperCase();
+  return Boolean(norm(expected)) && safeEqual(norm(given), norm(expected));
+}
+
 export function safeEqual(a, b) {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));

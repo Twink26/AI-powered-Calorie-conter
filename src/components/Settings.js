@@ -59,13 +59,13 @@ function SyncCard({ sync, health }) {
             className="row"
             onSubmit={(e) => {
               e.preventDefault();
-              if (code.trim()) sync.connect(code.toUpperCase());
+              if (code.trim()) sync.connect(code);
             }}
           >
             <input
               className="grow passcode-input"
-              placeholder="XXXX-XXXX-XXXX"
-              autoCapitalize="characters"
+              placeholder="Your sync passcode"
+              autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
               aria-label="Sync passcode"

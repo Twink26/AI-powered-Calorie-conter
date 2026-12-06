@@ -1700,8 +1700,7 @@ textarea::placeholder {
    ===================================================================== */
 .passcode-input {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace !important;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 .pair-box {
   display: flex;
