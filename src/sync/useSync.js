@@ -65,6 +65,9 @@ export function useSync(data, applyRemote) {
   dataRef.current = data;
   const running = useRef(false);
   const again = useRef(false);
+  // After a rejected passcode, stop automatic retries: each one counts toward the
+  // server's wrong-passcode lockout. Sync resumes when a passcode is entered again.
+  const authFailed = useRef(false);
 
   const syncNow = useCallback(async () => {
     if (!getPasscode()) {
@@ -86,35 +89,42 @@ export function useSync(data, applyRemote) {
           if (put.conflict) continue; // another device saved first: pull again
         }
         applyRemote(merged);
+        authFailed.current = false;
         const lastSyncAt = Date.now();
         setSyncConfig({ lastSyncAt });
         setState({ status: 'idle', lastSyncAt, message: '' });
         break;
       }
     } catch (err) {
+      if (err.kind === 'auth') authFailed.current = true;
       setState((s) => ({ ...s, status: err.kind || 'error', message: err.message }));
     } finally {
       running.current = false;
       if (again.current) {
         again.current = false;
-        setTimeout(syncNow, 300);
+        if (!authFailed.current) setTimeout(syncNow, 300);
       }
     }
   }, [applyRemote]);
 
+  // Automatic syncs (skipped while the passcode is known to be wrong).
+  const autoSync = useCallback(() => {
+    if (!authFailed.current) syncNow();
+  }, [syncNow]);
+
   // Sync on start, when the app comes back to the foreground, when the network returns, and every minute.
   useEffect(() => {
-    syncNow();
-    const onVisible = () => document.visibilityState === 'visible' && syncNow();
+    autoSync();
+    const onVisible = () => document.visibilityState === 'visible' && autoSync();
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', syncNow);
-    const timer = setInterval(() => document.visibilityState === 'visible' && syncNow(), 60000);
+    window.addEventListener('online', autoSync);
+    const timer = setInterval(() => document.visibilityState === 'visible' && autoSync(), 60000);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', syncNow);
+      window.removeEventListener('online', autoSync);
       clearInterval(timer);
     };
-  }, [syncNow]);
+  }, [autoSync]);
 
   // Push local changes shortly after they happen (the in-progress workout draft is device-only).
   const { workouts, meals, bodyWeights, daily, settings, plan, coach, deleted } = data;
@@ -124,13 +134,14 @@ export function useSync(data, applyRemote) {
       first.current = false;
       return undefined;
     }
-    const t = setTimeout(syncNow, 1500);
+    const t = setTimeout(autoSync, 1500);
     return () => clearTimeout(t);
-  }, [workouts, meals, bodyWeights, daily, settings, plan, coach, deleted, syncNow]);
+  }, [workouts, meals, bodyWeights, daily, settings, plan, coach, deleted, autoSync]);
 
   const connect = useCallback(
     (passcode) => {
       setSyncConfig({ passcode: passcode.trim() });
+      authFailed.current = false;
       return syncNow();
     },
     [syncNow]
