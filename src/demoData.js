@@ -1,13 +1,25 @@
 // Four weeks of realistic sample data, so every screen can be explored before real logging starts.
+import { libraryExercise } from './exercises';
 import { DEFAULT_DATA, addDays, todayStr, uid, weekdayOf } from './store';
+
+// Sample rotation by weekday (0 = Sunday): target muscles and exercises.
+const ROTATION = {
+  0: null,
+  1: [['Chest', 'Triceps'], ['Bench Press', 'Overhead Press', 'Tricep Pushdown']],
+  2: [['Back', 'Biceps'], ['Deadlift', 'Barbell Row', 'Barbell Curl']],
+  3: [['Quads', 'Calves'], ['Squat', 'Leg Press', 'Calf Raise']],
+  4: [['Chest', 'Shoulders'], ['Incline Dumbbell Press', 'Lateral Raise', 'Chest Dip']],
+  5: [['Back', 'Biceps'], ['Lat Pulldown', 'Seated Cable Row', 'Hammer Curl']],
+  6: [['Hamstrings', 'Glutes'], ['Romanian Deadlift', 'Lying Leg Curl', 'Walking Lunge']],
+};
 
 const START = {
   'Bench Press': 60, 'Overhead Press': 37.5, 'Tricep Pushdown': 25,
   Deadlift: 110, 'Barbell Row': 60, 'Bicep Curl': 12.5,
   Squat: 90, 'Leg Press': 140, 'Calf Raise': 60,
-  'Incline Dumbbell Press': 22.5, 'Lateral Raise': 8, Dips: 0,
+  'Incline Dumbbell Press': 22.5, 'Lateral Raise': 8, 'Chest Dip': 0,
   'Lat Pulldown': 50, 'Seated Cable Row': 50, 'Hammer Curl': 14,
-  'Romanian Deadlift': 80, 'Leg Curl': 35, Lunges: 16,
+  'Romanian Deadlift': 80, 'Lying Leg Curl': 35, 'Walking Lunge': 16, 'Barbell Curl': 25,
 };
 
 const MEALS = [
@@ -40,21 +52,24 @@ export function makeDemoData() {
   for (let i = 27; i >= 1; i--) {
     const date = addDays(today, -i);
     const week = Math.floor((27 - i) / 7);
-    const day = DEFAULT_DATA.plan[weekdayOf(date)];
+    const day = ROTATION[weekdayOf(date)];
 
-    if (day.exercises.length && rnd() > 0.12) {
+    if (day && rnd() > 0.12) {
+      const [muscles, names] = day;
       workouts.push({
         id: uid(),
         date,
-        name: day.name,
+        name: '',
+        muscles,
         notes: '',
         durationMin: 50 + Math.round(rnd() * 25),
-        exercises: day.exercises.map((name) => {
+        exercises: names.map((name) => {
           const stuck = name === 'Overhead Press';
           const base = START[name] + (stuck ? Math.min(week, 1) : week) * (/(Squat|Deadlift|Leg Press)/.test(name) ? 5 : 2.5);
           return {
             id: uid(),
             name,
+            muscles: libraryExercise(name)?.muscles || muscles,
             sets: [0, 1, 2].map((k) => ({ weight: base, reps: Math.max(6, 10 - k + (rnd() > 0.5 ? 1 : 0)) })),
           };
         }),

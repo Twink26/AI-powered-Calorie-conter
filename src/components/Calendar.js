@@ -1,27 +1,20 @@
 import { useState } from 'react';
 import { dayNutrition, workoutSetCount, workoutVolume } from '../metrics';
-import { addDays, formatDate, getDaily, num, parseDate, round1, toDateStr, todayStr, weekdayOf } from '../store';
+import { addDays, formatDate, getDaily, num, parseDate, round1, toDateStr, todayStr } from '../store';
 import Icon from './Icon';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-// First day anything was logged: days before it can't count as "missed".
-export function trackingStart(data) {
-  const dates = [...data.workouts, ...data.meals, ...data.bodyWeights].map((x) => x.date).filter(Boolean);
-  return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : null;
+// 'trained' | 'none'
+export const dayStatus = (data, date) => (data.workouts.some((w) => w.date === date) ? 'trained' : 'none');
+
+// Muscles trained on a day, e.g. "Quads + Hamstrings".
+export function dayMuscles(data, date) {
+  const ms = data.workouts.filter((w) => w.date === date).flatMap((w) => w.muscles || []);
+  return [...new Set(ms)];
 }
 
-// 'trained' | 'missed' (planned training day in the past, nothing logged) | 'planned' (future) | 'rest' | 'none'
-export function dayStatus(data, date, today = todayStr(), start = trackingStart(data)) {
-  if (data.workouts.some((w) => w.date === date)) return 'trained';
-  const planned = Boolean(data.plan[weekdayOf(date)]?.exercises?.length);
-  if (!planned) return 'rest';
-  if (date > today) return 'planned';
-  if (date === today) return 'none'; // today isn't over yet
-  return start && date >= start ? 'missed' : 'none';
-}
-
-const STATUS_LABEL = { trained: 'Workout done', missed: 'Missed planned workout', planned: 'Planned', rest: 'Rest day', none: '' };
+const STATUS_LABEL = { trained: 'Workout done', none: '' };
 
 function monthDays(month) {
   // month: 'YYYY-MM-01'. Monday-first grid with leading blanks.
@@ -38,7 +31,6 @@ function DayDetail({ data, date, status, onLogWorkout }) {
   const n = dayNutrition(data.meals, date);
   const daily = getDaily(data, date);
   const weight = data.bodyWeights.find((b) => b.date === date);
-  const plan = data.plan[weekdayOf(date)];
   const today = todayStr();
 
   return (
@@ -52,7 +44,7 @@ function DayDetail({ data, date, status, onLogWorkout }) {
         workouts.map((w) => (
           <div className="detail-workout" key={w.id}>
             <div className="row between">
-              <strong>{w.name || 'Workout'}</strong>
+              <strong>{w.name || (w.muscles?.length ? w.muscles.join(' + ') : 'Workout')}</strong>
               <span className="muted small">
                 {workoutSetCount(w)} sets · {Math.round(workoutVolume(w)).toLocaleString()} {unit}
                 {w.durationMin ? ` · ${w.durationMin} min` : ''}
@@ -69,15 +61,7 @@ function DayDetail({ data, date, status, onLogWorkout }) {
           </div>
         ))
       ) : (
-        <p className="muted small">
-          {status === 'missed'
-            ? `Planned: ${plan.name || 'workout'}. Nothing logged.`
-            : status === 'planned'
-              ? `Planned: ${plan.name || 'workout'} (${plan.exercises.join(', ')})`
-              : status === 'rest'
-                ? 'Rest day.'
-                : 'No workout logged yet.'}
-        </p>
+        <p className="muted small">{date > today ? 'Nothing here yet.' : 'No workout logged.'}</p>
       )}
 
       {date <= today && workouts.length === 0 && (
@@ -117,13 +101,9 @@ export default function Calendar({ data, onLogWorkout }) {
   const today = todayStr();
   const [month, setMonth] = useState(`${today.slice(0, 7)}-01`);
   const [selected, setSelected] = useState(today);
-  const start = trackingStart(data);
-
   const cells = monthDays(month);
-  const statusOf = (d) => dayStatus(data, d, today, start);
-  const inMonth = cells.filter(Boolean);
-  const trained = inMonth.filter((d) => statusOf(d) === 'trained').length;
-  const missed = inMonth.filter((d) => statusOf(d) === 'missed').length;
+  const statusOf = (d) => dayStatus(data, d);
+  const trained = cells.filter(Boolean).filter((d) => statusOf(d) === 'trained').length;
 
   const shiftMonth = (delta) => {
     const d = parseDate(month);
@@ -141,8 +121,7 @@ export default function Calendar({ data, onLogWorkout }) {
         <div className="cal-title">
           <strong>{parseDate(month).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
           <span className="muted small">
-            {trained} workout{trained === 1 ? '' : 's'}
-            {missed ? ` · ${missed} missed` : ''}
+            {trained} workout day{trained === 1 ? '' : 's'}
           </span>
         </div>
         <button className="icon-btn" aria-label="Next month" onClick={() => shiftMonth(1)}>
@@ -159,7 +138,10 @@ export default function Calendar({ data, onLogWorkout }) {
         {cells.map((d, i) => {
           if (!d) return <div key={`b${i}`} />;
           const status = statusOf(d);
-          const label = `${formatDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}${STATUS_LABEL[status] ? `: ${STATUS_LABEL[status]}` : ''}`;
+          const muscles = dayMuscles(data, d);
+          const label = `${formatDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}${
+            STATUS_LABEL[status] ? `: ${STATUS_LABEL[status]}${muscles.length ? ` (${muscles.join(', ')})` : ''}` : ''
+          }`;
           return (
             <button
               key={d}
@@ -169,7 +151,6 @@ export default function Calendar({ data, onLogWorkout }) {
               onClick={() => setSelected(d)}
             >
               <span className="cal-num">{Number(d.slice(8))}</span>
-              <span className="cal-mark" aria-hidden="true" />
             </button>
           );
         })}
@@ -180,10 +161,7 @@ export default function Calendar({ data, onLogWorkout }) {
           <i className="trained" /> Trained
         </span>
         <span>
-          <i className="missed" /> Missed
-        </span>
-        <span>
-          <i className="planned" /> Planned
+          <i className="today" /> Today
         </span>
         {!isCurrentMonth && (
           <button

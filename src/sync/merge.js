@@ -4,7 +4,7 @@
 // Merging keeps the newest version of each record, so edits made on two
 // devices (even while offline) combine instead of overwriting each other.
 
-export const COLLECTIONS = ['workouts', 'meals', 'bodyWeights'];
+export const COLLECTIONS = ['workouts', 'meals', 'bodyWeights', 'customExercises'];
 export const SINGLETONS = ['settings', 'plan', 'coach'];
 const TOMBSTONE_TTL = 180 * 86400000;
 

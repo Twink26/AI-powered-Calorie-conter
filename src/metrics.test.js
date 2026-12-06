@@ -5,6 +5,8 @@ import {
   exerciseHistory,
   loggingStreak,
   muscleFor,
+  muscleLastTrained,
+  musclesOf,
   stalledExercises,
   suggestNext,
   suggestedCalories,
@@ -117,6 +119,32 @@ test('logging streak and adherence', () => {
   expect(a.logged).toBe(4);
   expect(a.calOk).toBe(4);
   expect(a.proOk).toBe(4);
-  expect(a.planned).toBe(6); // default plan: 6 training days a week
   expect(a.trained).toBe(1);
 });
+
+test('library muscles, saved muscles win, and old names still map', () => {
+  expect(musclesOf('Hip Thrust')).toEqual(['Glutes', 'Hamstrings']);
+  expect(musclesOf('pull up')).toEqual(['Back', 'Biceps']); // case/punctuation-insensitive
+  expect(musclesOf('Lunges')).toEqual(['Quads', 'Glutes']); // old name alias
+  expect(musclesOf('My Weird Move', ['Back'])).toEqual(['Back']); // saved with the exercise
+  expect(muscleFor('Russian Twist')).toBe('Obliques');
+});
+
+test('weekly sets use the muscles saved with each exercise', () => {
+  const workouts = [w('a', T, [{ name: 'Kayak Row', muscles: ['Back'], sets: [{ weight: 20, reps: 10 }, { weight: 20, reps: 10 }] }])];
+  expect(weeklyMuscleSets(workouts, T)).toEqual({ Back: 2 });
+});
+
+test('last trained date per muscle', () => {
+  const workouts = [
+    { ...w('a', addDays(T, -5), [{ name: 'Squat', sets: [{ weight: 100, reps: 5 }] }]), muscles: ['Quads'] },
+    { ...w('b', addDays(T, -1), [{ name: 'Lat Pulldown', sets: [{ weight: 50, reps: 10 }] }]), muscles: ['Back'] },
+    { ...w('c', addDays(T, 2), [{ name: 'Squat', sets: [{ weight: 100, reps: 5 }] }]), muscles: ['Quads'] }, // future: ignored
+  ];
+  const last = muscleLastTrained(workouts, T);
+  expect(last.Quads).toBe(addDays(T, -5));
+  expect(last.Glutes).toBe(addDays(T, -5)); // Squat also works glutes
+  expect(last.Back).toBe(addDays(T, -1));
+  expect(last.Chest).toBeUndefined();
+});
+

@@ -7,7 +7,6 @@ import Dashboard from './components/Dashboard';
 import Workouts from './components/Workouts';
 import Nutrition from './components/Nutrition';
 import Progress from './components/Progress';
-import Plan from './components/Plan';
 import Settings from './components/Settings';
 import Icon from './components/Icon';
 import { timeAgo } from './components/ui';
@@ -15,15 +14,13 @@ import { timeAgo } from './components/ui';
 // Read a pairing link (#pair=CODE from the QR code) before the first sync runs.
 consumePairingLink();
 
-// `mobile`: shown in the phone's bottom bar; the rest live under "More" there.
+// `mobile`: shown in the phone's bottom bar.
 const TABS = [
   { id: 'dashboard', label: 'Home', icon: 'home', mobile: true },
   { id: 'workouts', label: 'Workout', icon: 'dumbbell', mobile: true },
   { id: 'nutrition', label: 'Food', icon: 'food', mobile: true },
   { id: 'progress', label: 'Progress', icon: 'chart', mobile: true },
-  { id: 'plan', label: 'Weekly plan', icon: 'calendar' },
-  { id: 'settings', label: 'Settings', icon: 'settings' },
-  { id: 'more', label: 'More', icon: 'more', mobileOnly: true },
+  { id: 'settings', label: 'Settings', icon: 'settings', mobile: true },
 ];
 
 const SYNC_LABEL = {
@@ -47,36 +44,6 @@ function SyncPill({ sync, onOpen }) {
       <Icon name={icon} size={16} className={sync.status === 'syncing' ? 'spin' : ''} />
       <span>{label}</span>
     </button>
-  );
-}
-
-function More({ onNavigate }) {
-  return (
-    <div className="page">
-      <h1>More</h1>
-      <div className="more-list">
-        <button onClick={() => onNavigate('plan')}>
-          <span className="tile-icon">
-            <Icon name="calendar" />
-          </span>
-          <div>
-            <strong>Weekly plan</strong>
-            <div className="muted small">Which workout on which day</div>
-          </div>
-          <Icon name="right" className="muted" />
-        </button>
-        <button onClick={() => onNavigate('settings')}>
-          <span className="tile-icon">
-            <Icon name="settings" />
-          </span>
-          <div>
-            <strong>Settings & sync</strong>
-            <div className="muted small">Goals, devices, AI, backups</div>
-          </div>
-          <Icon name="right" className="muted" />
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -107,7 +74,7 @@ function App() {
   };
 
   const props = { data, setData, onNavigate: navigate, navState, clearNavState, sync };
-  const activeTab = (id) => tab === id || (id === 'more' && (tab === 'plan' || tab === 'settings'));
+  const activeTab = (id) => tab === id;
 
   return (
     <div className="app">
@@ -148,10 +115,8 @@ function App() {
           {tab === 'workouts' && <Workouts {...props} />}
           {tab === 'nutrition' && <Nutrition {...props} />}
           {tab === 'progress' && <Progress {...props} />}
-          {tab === 'plan' && <Plan {...props} />}
-          {tab === 'settings' && <Settings {...props} />}
-          {tab === 'more' && <More onNavigate={navigate} />}
-        </main>
+            {tab === 'settings' && <Settings {...props} />}
+          </main>
       </div>
     </div>
   );

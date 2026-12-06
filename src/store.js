@@ -4,17 +4,6 @@ import { mergeDocs, sameDoc, stampChanges } from './sync/merge';
 
 export const STORAGE_KEY = 'gymtracker.v1';
 
-export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-export const COMMON_EXERCISES = [
-  'Bench Press', 'Incline Dumbbell Press', 'Overhead Press', 'Lateral Raise', 'Chest Fly',
-  'Tricep Pushdown', 'Skull Crusher', 'Dips',
-  'Deadlift', 'Barbell Row', 'Lat Pulldown', 'Pull Up', 'Seated Cable Row', 'Face Pull',
-  'Bicep Curl', 'Hammer Curl',
-  'Squat', 'Leg Press', 'Romanian Deadlift', 'Leg Curl', 'Leg Extension', 'Lunges', 'Calf Raise', 'Hip Thrust',
-  'Plank', 'Cable Crunch',
-];
-
 export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Shake'];
 
 export const DEFAULT_SETTINGS = {
@@ -33,24 +22,16 @@ export const DEFAULT_SETTINGS = {
 
 export const DEFAULT_DATA = {
   settings: DEFAULT_SETTINGS,
-  // Weekly split: weekday index (0 = Sunday) -> { name, exercises: [names] }
-  plan: {
-    0: { name: 'Rest', exercises: [] },
-    1: { name: 'Push', exercises: ['Bench Press', 'Overhead Press', 'Tricep Pushdown'] },
-    2: { name: 'Pull', exercises: ['Deadlift', 'Barbell Row', 'Bicep Curl'] },
-    3: { name: 'Legs', exercises: ['Squat', 'Leg Press', 'Calf Raise'] },
-    4: { name: 'Push', exercises: ['Incline Dumbbell Press', 'Lateral Raise', 'Dips'] },
-    5: { name: 'Pull', exercises: ['Lat Pulldown', 'Seated Cable Row', 'Hammer Curl'] },
-    6: { name: 'Legs', exercises: ['Romanian Deadlift', 'Leg Curl', 'Lunges'] },
-  },
-  workouts: [], // { id, date, name, notes, durationMin, exercises: [{ id, name, sets: [{ reps, weight }] }] }
+  // { id, date, name, muscles: [targets], notes, durationMin, exercises: [{ id, name, muscles, sets: [{ reps, weight }] }] }
+  workouts: [],
+  customExercises: [], // the user's own exercises: { id, name, muscles: [..] }
   meals: [], // { id, date, name, type, calories, protein, carbs, fat, source: 'manual' | 'ai' }
   bodyWeights: [], // { id, date, weight }
   daily: {}, // date -> { water (ml), sleep (hours) }
   draft: null, // in-progress workout, survives refresh / phone locking
   coach: null, // { date, result } last AI weekly review
   deleted: {}, // sync tombstones: id -> deletedAt
-  meta: {}, // sync: settings/plan/coach -> updatedAt
+  meta: {}, // sync: settings/coach -> updatedAt
 };
 
 export function normalizeData(parsed) {
@@ -59,8 +40,8 @@ export function normalizeData(parsed) {
     ...DEFAULT_DATA,
     ...parsed,
     settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
-    plan: { ...DEFAULT_DATA.plan, ...(parsed.plan || {}) },
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
+    customExercises: Array.isArray(parsed.customExercises) ? parsed.customExercises : [],
     meals: Array.isArray(parsed.meals) ? parsed.meals : [],
     bodyWeights: Array.isArray(parsed.bodyWeights) ? parsed.bodyWeights : [],
     daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},

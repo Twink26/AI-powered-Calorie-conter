@@ -11,7 +11,7 @@ import {
   weeklySummary,
   weightTrend,
 } from '../metrics';
-import { WEEKDAYS, addDays, formatDate, getDaily, num, round1, setDaily, todayStr, uid } from '../store';
+import { addDays, formatDate, getDaily, num, round1, setDaily, todayStr, uid } from '../store';
 import { backupOverdue, downloadBackup } from './backup';
 import Calendar from './Calendar';
 import FoodScanner from './FoodScanner';
@@ -152,12 +152,11 @@ function Insight({ icon, label, value, unit, children }) {
 export default function Dashboard({ data, setData, onNavigate, sync }) {
   const [scanning, setScanning] = useState(false);
   const [weighing, setWeighing] = useState(false);
-  const { settings, plan, workouts, meals } = data;
+  const { settings, workouts, meals } = data;
   const today = todayStr();
   const unit = settings.unit;
   const n = dayNutrition(meals, today);
   const daily = getDaily(data, today);
-  const todayPlan = plan[new Date().getDay()];
   const doneToday = workouts.filter((w) => w.date === today);
 
   const trend = weightTrend(data.bodyWeights);
@@ -245,7 +244,7 @@ export default function Dashboard({ data, setData, onNavigate, sync }) {
           </span>
           Snap food
         </button>
-        <button onClick={() => onNavigate('workouts', { startFromPlan: true })} disabled={!todayPlan?.exercises?.length && !data.draft}>
+        <button onClick={() => onNavigate('workouts', { startWorkout: true })}>
           <span className="qa-icon c2">
             <Icon name="play" size={22} />
           </span>
@@ -269,31 +268,35 @@ export default function Dashboard({ data, setData, onNavigate, sync }) {
       <section className="card plan-card">
         <div className="row between">
           <div>
-            <div className="eyebrow">Today · {WEEKDAYS[new Date().getDay()]}</div>
-            <p className="plan-name">{todayPlan?.name || 'Not planned'}</p>
+            <div className="eyebrow">Today's training</div>
+            <p className="plan-name">
+              {doneToday.length
+                ? [...new Set(doneToday.flatMap((w) => w.muscles || []))].join(' + ') || doneToday[0].name || 'Workout done'
+                : data.draft
+                  ? 'In progress'
+                  : 'Not trained yet'}
+            </p>
           </div>
           {doneToday.length ? (
             <span className="tag good">
               <Icon name="check" size={14} /> Done
             </span>
-          ) : todayPlan?.exercises?.length ? (
-            <button className="btn" onClick={() => onNavigate('workouts', { startFromPlan: true })}>
-              <Icon name="play" size={16} /> Start
+          ) : (
+            <button className="btn" onClick={() => onNavigate('workouts', { startWorkout: true })}>
+              <Icon name="play" size={16} /> {data.draft ? 'Resume' : 'Start'}
             </button>
-          ) : null}
+          )}
         </div>
-        {todayPlan?.exercises?.length ? (
+        {doneToday.length > 0 && (
           <ul className="chips">
-            {todayPlan.exercises.map((e) => (
-              <li key={e}>{e}</li>
+            {doneToday.flatMap((w) => w.exercises).map((e) => (
+              <li key={e.id}>{e.name}</li>
             ))}
           </ul>
-        ) : (
-          <p className="muted small">Rest day. Recovery is where you grow.</p>
         )}
       </section>
 
-      <Calendar data={data} onLogWorkout={(date) => onNavigate('workouts', { startFromPlan: true, date })} />
+      <Calendar data={data} onLogWorkout={(date) => onNavigate('workouts', { startWorkout: true, date })} />
 
       <h2 className="section-title">Insights</h2>
       <div className="insights">
@@ -329,7 +332,7 @@ export default function Dashboard({ data, setData, onNavigate, sync }) {
           {gPerKg == null ? 'Log food and weight' : gPerKg >= 1.6 ? <span className="good-text">In the 1.6–2.2 range</span> : 'Below 1.6 g/kg target'}
         </Insight>
 
-        <Insight icon="target" label="This week" value={`${adh.trained}/${adh.planned}`} unit="workouts">
+        <Insight icon="target" label="Last 7 days" value={adh.trained} unit={adh.trained === 1 ? 'workout day' : 'workout days'}>
           <Icon name="flame" size={13} /> {streak}-day logging streak
         </Insight>
       </div>

@@ -1,5 +1,6 @@
 // Derived metrics. Pure functions of the stored data, so they are easy to test.
-import { addDays, daysBetween, num, round1, sortByDateDesc, weekdayOf } from './store';
+import { MUSCLES, libraryExercise } from './exercises';
+import { addDays, daysBetween, num, round1, sortByDateDesc } from './store';
 
 // ---------------- Training ----------------
 
@@ -39,7 +40,7 @@ export function exerciseHistory(workouts, name) {
   return Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-// Primary muscle group for an exercise name (order of rules matters).
+// Fallback for names not in the exercise library (order of rules matters).
 const MUSCLE_RULES = [
   [/romanian|rdl|stiff|good ?morning|leg curl|hamstring/i, 'Hamstrings'],
   [/hip thrust|glute|bridge/i, 'Glutes'],
@@ -50,16 +51,24 @@ const MUSCLE_RULES = [
   [/face pull|rear delt|overhead|shoulder|lateral|military|arnold|upright|delt/i, 'Shoulders'],
   [/curl/i, 'Biceps'],
   [/bench|chest|fly|flye|push ?up|dip|pec|incline|decline|dumbbell press/i, 'Chest'],
-  [/plank|crunch|\bab|abs|core|sit ?up|leg raise|russian|wheel/i, 'Core'],
+  [/plank|crunch|\bab|abs|core|sit ?up|leg raise|wheel/i, 'Abs'],
+  [/russian|oblique|woodchop|side bend/i, 'Obliques'],
 ];
-export const MUSCLE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core'];
+export const MUSCLE_GROUPS = MUSCLES;
 
-export function muscleFor(name) {
+// Muscles an exercise works: what was saved with it, else the library, else a name-based guess.
+export function musclesOf(name, saved) {
+  if (saved?.length) return saved;
+  const lib = libraryExercise(name);
+  if (lib) return lib.muscles;
   const rule = MUSCLE_RULES.find(([re]) => re.test(name || ''));
-  return rule ? rule[1] : 'Other';
+  return [rule ? rule[1] : 'Other'];
 }
 
-const LOWER_BODY = new Set(['Quads', 'Hamstrings', 'Glutes', 'Calves']);
+// Main muscle (the first one listed).
+export const muscleFor = (name, saved) => musclesOf(name, saved)[0];
+
+const LOWER_BODY = new Set(['Quads', 'Hamstrings', 'Glutes', 'Calves', 'Adductors', 'Abductors']);
 
 // Working sets per muscle group in the 7 days ending `today`.
 export function weeklyMuscleSets(workouts, today) {
@@ -71,7 +80,7 @@ export function weeklyMuscleSets(workouts, today) {
       w.exercises.forEach((ex) => {
         const n = ex.sets.filter((s) => num(s.reps) > 0).length;
         if (!n) return;
-        const m = muscleFor(ex.name);
+        const m = muscleFor(ex.name, ex.muscles);
         counts[m] = (counts[m] || 0) + n;
       })
     );
@@ -225,13 +234,12 @@ export function proteinPerKg(protein, weight, unit) {
 // ---------------- Consistency ----------------
 
 export function adherence(data, today, days = 7) {
-  const { settings, meals, workouts, plan } = data;
+  const { settings, meals, workouts } = data;
   const calGoal = num(settings.calorieGoal);
   const proGoal = num(settings.proteinGoal);
   let logged = 0;
   let calOk = 0;
   let proOk = 0;
-  let planned = 0;
   let trained = 0;
   for (let i = 0; i < days; i++) {
     const d = addDays(today, -i);
@@ -241,13 +249,9 @@ export function adherence(data, today, days = 7) {
       if (calGoal && Math.abs(n.calories - calGoal) <= calGoal * 0.1) calOk += 1;
       if (proGoal && n.protein >= proGoal) proOk += 1;
     }
-    const p = plan[weekdayOf(d)];
-    if (p && p.exercises?.length) {
-      planned += 1;
-      if (workouts.some((w) => w.date === d)) trained += 1;
-    }
+    if (workouts.some((w) => w.date === d)) trained += 1;
   }
-  return { days, logged, calOk, proOk, planned, trained, workouts: workouts.filter((w) => w.date > addDays(today, -days) && w.date <= today).length };
+  return { days, logged, calOk, proOk, trained, workouts: workouts.filter((w) => w.date > addDays(today, -days) && w.date <= today).length };
 }
 
 // Days in a row (ending today, or yesterday if today is still empty) with any food logged.
@@ -306,4 +310,18 @@ export function weeklySummary(data, today) {
     stalled_exercises: Object.keys(stalledExercises(data.workouts)),
     days,
   };
+}
+
+// Most recent date each muscle was trained (from the muscles saved with each logged exercise).
+export function muscleLastTrained(workouts, today) {
+  const last = {};
+  workouts
+    .filter((w) => w.date <= today)
+    .forEach((w) => {
+      const ms = new Set([...(w.muscles || []), ...w.exercises.flatMap((ex) => musclesOf(ex.name, ex.muscles))]);
+      ms.forEach((m) => {
+        if (!last[m] || w.date > last[m]) last[m] = w.date;
+      });
+    });
+  return last;
 }

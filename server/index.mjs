@@ -147,7 +147,7 @@ app.put('/api/sync', requirePasscode, async (req, res, next) => {
     const { doc, baseVersion } = req.body || {};
     const valid =
       doc && typeof doc === 'object' && !Array.isArray(doc) &&
-      ['workouts', 'meals', 'bodyWeights'].every((k) => doc[k] === undefined || Array.isArray(doc[k]));
+      ['workouts', 'meals', 'bodyWeights', 'customExercises'].every((k) => doc[k] === undefined || Array.isArray(doc[k]));
     if (!valid || !Number.isInteger(baseVersion)) throw new HttpError(400, 'Invalid sync data.');
     const result = await store.put(doc, baseVersion);
     if (result.conflict) return res.status(409).json({ error: 'Changed on another device', version: result.version });

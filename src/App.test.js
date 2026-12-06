@@ -36,24 +36,52 @@ test('water quick-add on the dashboard is saved for today', () => {
   expect(stored().daily[todayStr()].water).toBe(500);
 });
 
-test('a workout in progress survives a reload, and saving keeps only sets with reps', () => {
+test('logging by target muscle: picker only offers exercises for those muscles', () => {
   const { unmount } = render(<App />);
   nav('Workout');
-  fireEvent.click(screen.getByRole('button', { name: /Empty workout/ }));
-  fireEvent.change(screen.getByLabelText('Exercise name'), { target: { value: 'Squat' } });
-  fireEvent.change(screen.getByLabelText('Set 1 weight'), { target: { value: '100' } });
-  fireEvent.change(screen.getByLabelText('Set 1 reps'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: /Start workout/ }));
+
+  // Step 1: target muscles.
+  fireEvent.click(screen.getByRole('button', { name: /^Quads/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Hamstrings/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Continue with Quads \+ Hamstrings/ }));
+
+  // Step 2: the picker shows quad and hamstring exercises, not chest ones.
+  expect(screen.getByText('Leg Extension')).toBeInTheDocument();
+  expect(screen.getByText('Lying Leg Curl')).toBeInTheDocument();
+  expect(screen.queryByText('Bench Press')).toBeNull();
+  fireEvent.click(screen.getByText('Squat').closest('button'));
+  fireEvent.click(screen.getByRole('button', { name: /Add 1 exercise/ }));
+
+  fireEvent.change(screen.getByLabelText('Squat set 1 weight'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('Squat set 1 reps'), { target: { value: '5' } });
   expect(stored().draft.exercises[0].sets[0].weight).toBe('100');
 
   // Simulate the phone reloading the page mid-workout.
   unmount();
-  render(<App />);
+  const second = render(<App />);
   expect(screen.getByText('Workout in progress')).toBeInTheDocument();
-  expect(screen.getByLabelText('Set 1 weight')).toHaveValue(100);
+  expect(screen.getByLabelText('Squat set 1 weight')).toHaveValue(100);
 
   fireEvent.click(screen.getByRole('button', { name: /Finish & save/ }));
-  const saved = stored();
+  let saved = stored();
   expect(saved.draft).toBeNull();
   expect(saved.workouts).toHaveLength(1);
-  expect(saved.workouts[0].exercises[0].sets).toEqual([{ weight: 100, reps: 5 }]);
+  expect(saved.workouts[0].muscles).toEqual(['Quads', 'Hamstrings']);
+  expect(saved.workouts[0].exercises[0]).toMatchObject({ name: 'Squat', muscles: ['Quads', 'Glutes'], sets: [{ weight: 100, reps: 5 }] });
+
+  // Next day: back. Squat (done before) must not appear; back exercises do.
+  fireEvent.click(screen.getByRole('button', { name: /Start workout/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Back/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Continue with Back/ }));
+  expect(screen.getByText('Lat Pulldown')).toBeInTheDocument();
+  expect(screen.queryByText('Squat')).toBeNull();
+  expect(screen.queryByText('Leg Extension')).toBeNull();
+
+  // A missing exercise can be added and is remembered for back.
+  fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'Kayak Row' } });
+  fireEvent.click(screen.getByRole('button', { name: /Add “Kayak Row” as a new back exercise/ }));
+  saved = stored();
+  expect(saved.customExercises).toEqual([expect.objectContaining({ name: 'Kayak Row', muscles: ['Back'] })]);
+  second.unmount();
 });

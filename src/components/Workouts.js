@@ -1,28 +1,28 @@
-import { useEffect, useState } from 'react';
-import { estimate1RM, exerciseHistory, muscleFor, suggestNext, workoutSetCount, workoutVolume } from '../metrics';
+import { useEffect, useMemo, useState } from 'react';
+import { MUSCLES, exercisesFor, nameKey } from '../exercises';
 import {
-  COMMON_EXERCISES,
-  exerciseNames,
-  formatDate,
-  num,
-  round1,
-  sortByDateDesc,
-  todayStr,
-  uid,
-  weekdayOf,
-} from '../store';
+  estimate1RM,
+  exerciseHistory,
+  muscleLastTrained,
+  musclesOf,
+  suggestNext,
+  workoutSetCount,
+  workoutVolume,
+} from '../metrics';
+import { daysBetween, formatDate, num, round1, sortByDateDesc, todayStr, uid } from '../store';
 import { RestTimer } from './ui';
 import Icon from './Icon';
 
 const emptySet = () => ({ weight: '', reps: '', target: '', done: false });
 
 // Builds an exercise pre-filled from the last session + progressive-overload suggestion.
-function buildExercise(name, workouts, settings, date) {
-  const s = name ? suggestNext(workouts, name, settings, date) : null;
+function buildExercise(name, muscles, workouts, settings, date) {
+  const s = suggestNext(workouts, name, settings, date);
   const count = s?.sets || 3;
   return {
     id: uid(),
     name,
+    muscles,
     suggestion: s,
     sets: Array.from({ length: count }, () =>
       s ? { weight: String(s.weight), reps: '', target: String(s.reps), done: false } : emptySet()
@@ -30,19 +30,27 @@ function buildExercise(name, workouts, settings, date) {
   };
 }
 
-function newWorkout(data, date, fromPlan) {
-  const day = data.plan[weekdayOf(date)];
-  const names = fromPlan && day?.exercises?.length ? day.exercises : [''];
+export function newWorkout(date) {
   return {
     id: uid(),
     date,
-    name: fromPlan && day?.name && day.name !== 'Rest' ? day.name : '',
+    name: '',
+    muscles: [],
+    stage: 'muscles', // pick target muscles first, then log
     notes: '',
     durationMin: '',
     startedAt: Date.now(),
     isNew: true,
-    exercises: names.map((n) => buildExercise(n, data.workouts, data.settings, date)),
+    exercises: [],
   };
+}
+
+const workoutTitle = (w) => w.name || (w.muscles?.length ? w.muscles.join(' + ') : 'Workout');
+
+function lastTrainedText(date, today) {
+  if (!date) return 'Not trained yet';
+  const d = daysBetween(date, today);
+  return d === 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`;
 }
 
 function bestEver1RM(workouts, name, excludeId) {
@@ -80,11 +88,186 @@ function Stepper({ value, onChange, step, label, inputMode = 'decimal', placehol
   );
 }
 
+// ---------------- Step 1: target muscles ----------------
+function MuscleChooser({ data, selected, onToggle, onContinue, onCancel, date }) {
+  const today = todayStr();
+  const last = muscleLastTrained(data.workouts, today);
+  const toggle = onToggle;
+  return (
+    <div className="card muscle-step">
+      <h2>What are you training{date === today ? ' today' : ` on ${formatDate(date)}`}?</h2>
+      <p className="muted small">Pick one or more muscles. You'll get exercises for just those.</p>
+      <div className="muscle-grid">
+        {MUSCLES.map((m) => (
+          <button
+            key={m}
+            type="button"
+            className={`muscle-chip${selected.includes(m) ? ' on' : ''}`}
+            aria-pressed={selected.includes(m)}
+            onClick={() => toggle(m)}
+          >
+            <span className="muscle-name">{m}</span>
+            <span className="muscle-last">{lastTrainedText(last[m], today)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="sticky-actions">
+        <button type="button" className="btn ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn grow" disabled={!selected.length} onClick={onContinue}>
+          {selected.length ? `Continue with ${selected.join(' + ')}` : 'Pick a muscle'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Exercise picker (bottom sheet) ----------------
+function ExercisePicker({ data, setData, targets, already, onAdd, onClose }) {
+  const [filter, setFilter] = useState(targets.length ? targets : []);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState([]); // [{ name, muscles }]
+  const { unit } = data.settings;
+  const today = todayStr();
+  const q = query.trim().toLowerCase();
+  const matchesFilter = (muscles) => !filter.length || muscles.some((m) => filter.includes(m));
+  const matchesQuery = (name) => !q || name.toLowerCase().includes(q);
+  const isAlready = (name) => already.some((n) => nameKey(n) === nameKey(name));
+
+  // Exercises the user has logged before, newest first, with their last sets.
+  const history = useMemo(() => {
+    const seen = new Map();
+    sortByDateDesc(data.workouts).forEach((w) =>
+      w.exercises.forEach((ex) => {
+        const k = nameKey(ex.name);
+        if (!seen.has(k)) seen.set(k, { name: ex.name, muscles: musclesOf(ex.name, ex.muscles), date: w.date, sets: ex.sets });
+      })
+    );
+    return [...seen.values()];
+  }, [data.workouts]);
+
+  const done = history.filter((h) => matchesFilter(h.muscles) && matchesQuery(h.name));
+  const doneKeys = new Set(history.map((h) => nameKey(h.name)));
+  const library = exercisesFor(filter, data.customExercises).filter((e) => !doneKeys.has(nameKey(e.name)) && matchesQuery(e.name));
+
+  // Group library results by the first filtered muscle they work.
+  const groups = (filter.length ? filter : MUSCLES)
+    .map((m) => [m, library.filter((e) => (filter.length ? e.muscles.find((x) => filter.includes(x)) : e.muscles[0]) === m)])
+    .filter(([, list]) => list.length);
+
+  const isPicked = (name) => picked.some((p) => nameKey(p.name) === nameKey(name));
+  const toggle = (name, muscles) =>
+    setPicked((list) => (isPicked(name) ? list.filter((p) => nameKey(p.name) !== nameKey(name)) : [...list, { name, muscles }]));
+
+  const exactExists = [...history, ...exercisesFor([], data.customExercises)].some((e) => nameKey(e.name) === nameKey(query));
+  const addCustom = () => {
+    const name = query.trim().replace(/\s+/g, ' ');
+    const muscles = filter.length ? filter : targets.length ? targets : ['Full body'];
+    setData((d) => ({ ...d, customExercises: [...(d.customExercises || []), { id: uid(), name, muscles }] }));
+    setPicked((list) => [...list, { name, muscles }]);
+    setQuery('');
+  };
+
+  const renderRow = ({ name, muscles, meta }) => {
+    const added = isAlready(name);
+    const on = isPicked(name);
+    return (
+      <li key={name}>
+        <button type="button" className={`pick-row${on ? ' on' : ''}`} disabled={added} onClick={() => toggle(name, muscles)} aria-pressed={on}>
+          <span className="pick-check">{(on || added) && <Icon name="check" size={14} strokeWidth={3} />}</span>
+          <span className="grow-text">
+            <span className="pick-name">{name}</span>
+            <span className="pick-meta">{added ? 'Already in this workout' : meta}</span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet picker" role="dialog" aria-modal="true" aria-label="Add exercises" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <h2>Add exercises</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </div>
+
+        <input
+          type="search"
+          placeholder="Search exercises"
+          aria-label="Search exercises"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="filter-chips">
+          {targets.map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`chip-btn${filter.includes(m) ? ' on' : ''}`}
+              onClick={() => setFilter((f) => (f.includes(m) ? f.filter((x) => x !== m) : [...f, m]))}
+            >
+              {m}
+            </button>
+          ))}
+          <button type="button" className={`chip-btn${!filter.length ? ' on' : ''}`} onClick={() => setFilter(filter.length ? [] : targets)}>
+            All muscles
+          </button>
+        </div>
+
+        <div className="pick-scroll">
+          {done.length > 0 && (
+            <>
+              <div className="pick-section">You've done these</div>
+              <ul className="pick-list">
+                {done.map((h) => {
+                  const top = h.sets.reduce((a, s) => (num(s.weight) > num(a.weight) ? s : a), h.sets[0] || {});
+                  return (
+                    renderRow({
+                      name: h.name,
+                      muscles: h.muscles,
+                      meta: `${h.muscles.join(', ')} · last ${num(top.weight)} ${unit} × ${num(top.reps)}, ${lastTrainedText(h.date, today).toLowerCase()}`,
+                    })
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          {groups.map(([m, list]) => (
+            <div key={m}>
+              <div className="pick-section">{done.length || groups.length > 1 ? `More ${m.toLowerCase()} exercises` : `${m} exercises`}</div>
+              <ul className="pick-list">
+                {list.map((e) => (
+                  renderRow({ name: e.name, muscles: e.muscles, meta: `${e.equipment}${e.muscles.length > 1 ? ` · ${e.muscles.join(', ')}` : ''}` })
+                ))}
+              </ul>
+            </div>
+          ))}
+          {query.trim() && !exactExists && (
+            <button type="button" className="btn ghost add-custom" onClick={addCustom}>
+              <Icon name="plus" size={16} /> Add “{query.trim()}” as a new {(filter.length ? filter : targets).join(' / ').toLowerCase() || 'custom'} exercise
+            </button>
+          )}
+          {!done.length && !groups.length && !query.trim() && <p className="muted small">Pick a muscle above to see exercises.</p>}
+        </div>
+
+        <button type="button" className="btn big" disabled={!picked.length} onClick={() => onAdd(picked)}>
+          {picked.length ? `Add ${picked.length} exercise${picked.length > 1 ? 's' : ''}` : 'Select exercises'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Step 2: log sets ----------------
 function WorkoutEditor({ data, setData, onDone }) {
   const w = data.draft;
   const { unit, restSeconds } = data.settings;
   const [restEndsAt, setRestEndsAt] = useState(null);
-  const allNames = [...new Set([...COMMON_EXERCISES, ...exerciseNames(data.workouts)])];
+  const [picking, setPicking] = useState(w.stage !== 'muscles' && !w.exercises.length);
   const weightStep = unit === 'lb' ? 5 : 2.5;
 
   // Every change goes straight to the saved draft, so nothing is lost if the phone locks or the tab reloads.
@@ -102,11 +285,44 @@ function WorkoutEditor({ data, setData, onDone }) {
       return { ...cur, exercises: list };
     });
 
-  // When an exercise name is chosen, pre-fill its sets from last time if they're still empty.
-  const onNameBlur = (ex) => {
-    if (!ex.name.trim() || ex.sets.some((s) => s.weight !== '' || s.reps !== '')) return;
-    const built = buildExercise(ex.name.trim(), data.workouts, data.settings, w.date);
-    if (built.suggestion) updateEx(ex.id, () => ({ ...built, id: ex.id }));
+  const discard = () => {
+    if (window.confirm('Discard this workout? Anything you entered will be lost.')) {
+      setData((d) => ({ ...d, draft: null }));
+      onDone();
+    }
+  };
+
+  if (w.stage === 'muscles') {
+    return (
+      <MuscleChooser
+        data={data}
+        date={w.date}
+        selected={w.muscles || []}
+        // Functional update: quick successive taps each toggle against the latest state.
+        onToggle={(m) =>
+          setW((cur) => {
+            const ms = cur.muscles || [];
+            return { ...cur, muscles: ms.includes(m) ? ms.filter((x) => x !== m) : [...ms, m] };
+          })
+        }
+        onContinue={() => {
+          update({ stage: 'log' });
+          setPicking(true);
+        }}
+        onCancel={() => {
+          setData((d) => ({ ...d, draft: null }));
+          onDone();
+        }}
+      />
+    );
+  }
+
+  const addExercises = (list) => {
+    setW((cur) => ({
+      ...cur,
+      exercises: [...cur.exercises, ...list.map((p) => buildExercise(p.name, p.muscles, data.workouts, data.settings, cur.date))],
+    }));
+    setPicking(false);
   };
 
   const toggleDone = (ex, i) => {
@@ -124,25 +340,28 @@ function WorkoutEditor({ data, setData, onDone }) {
         : w.isNew && w.date === todayStr()
           ? Math.min(300, Math.round((Date.now() - w.startedAt) / 60000))
           : '';
+    const exercises = w.exercises
+      .filter((ex) => ex.name.trim())
+      .map((ex) => ({
+        id: ex.id,
+        name: ex.name.trim(),
+        muscles: musclesOf(ex.name, ex.muscles),
+        sets: ex.sets.filter((s) => num(s.reps) > 0).map((s) => ({ weight: num(s.weight), reps: num(s.reps) })),
+      }))
+      .filter((ex) => ex.sets.length);
+    if (!exercises.length) {
+      window.alert('Log at least one set with reps before saving.');
+      return;
+    }
     const cleaned = {
       id: w.id,
       date: w.date,
       name: w.name.trim(),
+      muscles: w.muscles?.length ? w.muscles : [...new Set(exercises.map((ex) => ex.muscles[0]))],
       notes: w.notes,
       durationMin: minutes,
-      exercises: w.exercises
-        .filter((ex) => ex.name.trim())
-        .map((ex) => ({
-          id: ex.id,
-          name: ex.name.trim(),
-          sets: ex.sets.filter((s) => num(s.reps) > 0).map((s) => ({ weight: num(s.weight), reps: num(s.reps) })),
-        }))
-        .filter((ex) => ex.sets.length),
+      exercises,
     };
-    if (!cleaned.exercises.length) {
-      window.alert('Log at least one set with reps before saving.');
-      return;
-    }
     setData((d) => {
       const exists = d.workouts.some((x) => x.id === cleaned.id);
       return {
@@ -154,57 +373,48 @@ function WorkoutEditor({ data, setData, onDone }) {
     onDone();
   };
 
-  const discard = () => {
-    if (window.confirm('Discard this workout? Anything you entered will be lost.')) {
-      setData((d) => ({ ...d, draft: null }));
-      onDone();
-    }
-  };
-
   const doneSets = w.exercises.reduce((n, ex) => n + ex.sets.filter((s) => s.done).length, 0);
   const totalSets = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
 
   return (
     <form className="editor" onSubmit={finish}>
       <div className="card editor-head">
+        <div className="target-row">
+          {(w.muscles || []).map((m) => (
+            <span className="tag accent" key={m}>
+              {m}
+            </span>
+          ))}
+          <button type="button" className="link-btn" onClick={() => update({ stage: 'muscles' })}>
+            {w.muscles?.length ? 'Change' : 'Pick muscles'}
+          </button>
+        </div>
         <div className="row wrap">
           <label className="grow">
-            Workout
-            <input placeholder="e.g. Push day" value={w.name} onChange={(e) => update({ name: e.target.value })} />
+            Name (optional)
+            <input placeholder={w.muscles?.length ? w.muscles.join(' + ') : 'e.g. Leg day'} value={w.name} onChange={(e) => update({ name: e.target.value })} />
           </label>
           <label>
             Date
             <input type="date" value={w.date} required onChange={(e) => update({ date: e.target.value })} />
           </label>
         </div>
-        <div className="muted small">
-          {doneSets}/{totalSets} sets done · tick each set to start the rest timer
-        </div>
+        {totalSets > 0 && (
+          <div className="muted small">
+            {doneSets}/{totalSets} sets done · tick each set to start the rest timer
+          </div>
+        )}
       </div>
 
-      <datalist id="exercise-names">
-        {allNames.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-
       {w.exercises.map((ex, idx) => {
-        const prevBest = ex.name ? bestEver1RM(data.workouts, ex.name, w.id) : 0;
+        const prevBest = bestEver1RM(data.workouts, ex.name, w.id);
         const thisBest = Math.max(0, ...ex.sets.map((s) => estimate1RM(s.weight, s.reps)));
         const isPR = prevBest > 0 && thisBest > prevBest;
         const sug = ex.suggestion;
         return (
           <div className="card exercise" key={ex.id}>
             <div className="exercise-head">
-              <input
-                className="exercise-name"
-                list="exercise-names"
-                placeholder="Exercise (e.g. Bench Press)"
-                aria-label="Exercise name"
-                value={ex.name}
-                onChange={(e) => updateEx(ex.id, (x) => ({ ...x, name: e.target.value }))}
-                onBlur={() => onNameBlur(ex)}
-              />
+              <h3 className="exercise-title">{ex.name}</h3>
               <div className="exercise-actions">
                 <button type="button" className="icon-btn" aria-label="Move up" onClick={() => moveEx(idx, -1)}>
                   <Icon name="up" size={18} />
@@ -215,7 +425,7 @@ function WorkoutEditor({ data, setData, onDone }) {
                 <button
                   type="button"
                   className="icon-btn danger"
-                  aria-label="Remove exercise"
+                  aria-label={`Remove ${ex.name}`}
                   onClick={() => setW((cur) => ({ ...cur, exercises: cur.exercises.filter((e) => e.id !== ex.id) }))}
                 >
                   <Icon name="x" size={18} />
@@ -223,7 +433,11 @@ function WorkoutEditor({ data, setData, onDone }) {
               </div>
             </div>
             <div className="exercise-meta">
-              {ex.name && <span className="tag">{muscleFor(ex.name)}</span>}
+              {musclesOf(ex.name, ex.muscles).map((m) => (
+                <span className="tag" key={m}>
+                  {m}
+                </span>
+              ))}
               {isPR && (
                 <span className="badge">
                   <Icon name="trophy" size={12} /> New PR
@@ -256,9 +470,9 @@ function WorkoutEditor({ data, setData, onDone }) {
                 >
                   {i + 1}
                 </button>
-                <Stepper label={`Set ${i + 1} weight`} value={s.weight} step={weightStep} onChange={(v) => updateSet(ex.id, i, { weight: v })} />
+                <Stepper label={`${ex.name} set ${i + 1} weight`} value={s.weight} step={weightStep} onChange={(v) => updateSet(ex.id, i, { weight: v })} />
                 <Stepper
-                  label={`Set ${i + 1} reps`}
+                  label={`${ex.name} set ${i + 1} reps`}
                   value={s.reps}
                   placeholder={s.target}
                   step={1}
@@ -268,7 +482,7 @@ function WorkoutEditor({ data, setData, onDone }) {
                 <button
                   type="button"
                   className={`check${s.done ? ' on' : ''}`}
-                  aria-label={`Mark set ${i + 1} done`}
+                  aria-label={`Mark ${ex.name} set ${i + 1} done`}
                   aria-pressed={s.done}
                   onClick={() => toggleDone(ex, i)}
                 >
@@ -292,12 +506,8 @@ function WorkoutEditor({ data, setData, onDone }) {
         );
       })}
 
-      <button
-        type="button"
-        className="btn ghost"
-        onClick={() => setW((cur) => ({ ...cur, exercises: [...cur.exercises, buildExercise('', [], data.settings)] }))}
-      >
-        + Add exercise
+      <button type="button" className={`btn ${w.exercises.length ? 'ghost' : 'big'}`} onClick={() => setPicking(true)}>
+        <Icon name="plus" size={18} /> Add exercise
       </button>
 
       <div className="card">
@@ -330,6 +540,16 @@ function WorkoutEditor({ data, setData, onDone }) {
       </div>
 
       {restEndsAt && <RestTimer endsAt={restEndsAt} onChange={setRestEndsAt} />}
+      {picking && (
+        <ExercisePicker
+          data={data}
+          setData={setData}
+          targets={w.muscles || []}
+          already={w.exercises.map((e) => e.name)}
+          onAdd={addExercises}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </form>
   );
 }
@@ -338,33 +558,36 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
   const { unit } = data.settings;
   const editing = Boolean(data.draft);
 
-  const start = (fromPlan) => setData((d) => ({ ...d, draft: newWorkout(d, todayStr(), fromPlan) }));
+  const start = (date = todayStr()) => setData((d) => (d.draft ? d : { ...d, draft: newWorkout(date) }));
 
   useEffect(() => {
-    if (navState?.startFromPlan) {
+    if (navState?.startWorkout) {
       // navState.date: logging a workout for a past day picked on the Home calendar.
-      if (!data.draft) setData((d) => ({ ...d, draft: newWorkout(d, navState.date || todayStr(), true) }));
+      start(navState.date || todayStr());
       clearNavState();
     }
-  }, [navState, data.draft, setData, clearNavState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navState]);
 
   if (editing) {
+    const d = data.draft;
     return (
       <div className="page">
-        <h1>{data.draft.isNew ? 'Workout in progress' : 'Edit workout'}</h1>
+        <h1>{d.stage === 'muscles' ? 'New workout' : d.isNew ? 'Workout in progress' : 'Edit workout'}</h1>
         <WorkoutEditor data={data} setData={setData} onDone={() => window.scrollTo(0, 0)} />
       </div>
     );
   }
 
   const list = sortByDateDesc(data.workouts);
-  const todayPlan = data.plan[weekdayOf(todayStr())];
 
   const editExisting = (w) =>
     setData((d) => ({
       ...d,
       draft: {
         ...w,
+        muscles: w.muscles || [],
+        stage: 'log',
         isNew: false,
         durationMin: w.durationMin ?? '',
         exercises: w.exercises.map((e) => ({
@@ -378,14 +601,11 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
     setData((d) => ({
       ...d,
       draft: {
-        id: uid(),
-        date: todayStr(),
+        ...newWorkout(todayStr()),
         name: w.name,
-        notes: '',
-        durationMin: '',
-        startedAt: Date.now(),
-        isNew: true,
-        exercises: w.exercises.map((e) => buildExercise(e.name, d.workouts, d.settings, todayStr())),
+        muscles: w.muscles || [...new Set(w.exercises.map((e) => musclesOf(e.name, e.muscles)[0]))],
+        stage: 'log',
+        exercises: w.exercises.map((e) => buildExercise(e.name, musclesOf(e.name, e.muscles), d.workouts, d.settings, todayStr())),
       },
     }));
 
@@ -396,17 +616,12 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
   return (
     <div className="page">
       <h1>Workouts</h1>
-      <div className="start-grid">
-        <button className="btn big" onClick={() => start(true)} disabled={!todayPlan?.exercises?.length}>
-          <span className="row center">
-            <Icon name="play" size={18} /> Start today's plan
-          </span>
-          <span className="btn-sub">{todayPlan?.exercises?.length ? todayPlan.name : 'Rest day'}</span>
-        </button>
-        <button className="btn big ghost" onClick={() => start(false)}>
-          + Empty workout
-        </button>
-      </div>
+      <button className="btn big start-cta" onClick={() => start()}>
+        <span className="row center">
+          <Icon name="play" size={18} /> Start workout
+        </span>
+        <span className="btn-sub">Pick the muscles you're training</span>
+      </button>
 
       {list.length === 0 && <p className="muted">No workouts yet. Start your first one above.</p>}
 
@@ -422,7 +637,7 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
           <section className="card" key={w.id}>
             <div className="page-head">
               <div>
-                <h2>{w.name || 'Workout'}</h2>
+                <h2>{workoutTitle(w)}</h2>
                 <div className="muted small">
                   {formatDate(w.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · {workoutSetCount(w)} sets ·{' '}
                   {Math.round(workoutVolume(w)).toLocaleString()} {unit}
@@ -447,7 +662,8 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
                 const pr = hist[ex.name] > 0 && best > hist[ex.name];
                 return (
                   <li key={ex.id}>
-                    <strong>{ex.name}</strong> {pr && (
+                    <strong>{ex.name}</strong>{' '}
+                    {pr && (
                       <span className="badge">
                         <Icon name="trophy" size={11} /> PR
                       </span>

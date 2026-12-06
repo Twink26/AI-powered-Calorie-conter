@@ -127,7 +127,7 @@ export function useSync(data, applyRemote) {
   }, [autoSync]);
 
   // Push local changes shortly after they happen (the in-progress workout draft is device-only).
-  const { workouts, meals, bodyWeights, daily, settings, plan, coach, deleted } = data;
+  const { workouts, meals, bodyWeights, customExercises, daily, settings, coach, deleted } = data;
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -136,7 +136,7 @@ export function useSync(data, applyRemote) {
     }
     const t = setTimeout(autoSync, 1500);
     return () => clearTimeout(t);
-  }, [workouts, meals, bodyWeights, daily, settings, plan, coach, deleted, autoSync]);
+  }, [workouts, meals, bodyWeights, customExercises, daily, settings, coach, deleted, autoSync]);
 
   const connect = useCallback(
     (passcode) => {
