@@ -4,7 +4,7 @@ import { DEFAULT_DATA, addDays, todayStr, uid, weekdayOf } from './store';
 
 // Sample rotation by weekday (0 = Sunday): target muscles and exercises.
 const ROTATION = {
-  0: null,
+  0: [['Cardio'], ['Outdoor Run']],
   1: [['Chest', 'Triceps'], ['Bench Press', 'Overhead Press', 'Tricep Pushdown']],
   2: [['Back', 'Biceps'], ['Deadlift', 'Barbell Row', 'Barbell Curl']],
   3: [['Quads', 'Calves'], ['Squat', 'Leg Press', 'Calf Raise']],
@@ -60,10 +60,15 @@ export function makeDemoData() {
         id: uid(),
         date,
         name: '',
-        muscles,
+        muscles: weekdayOf(date) === 3 ? [...muscles, 'Cardio'] : muscles,
         notes: '',
         durationMin: 50 + Math.round(rnd() * 25),
         exercises: names.map((name) => {
+          if (name === 'Outdoor Run') {
+            const minutes = 25 + Math.round(rnd() * 3) * 5;
+            const distance = Math.round((minutes / (5.6 + rnd() * 0.8)) * 10) / 10;
+            return { id: uid(), name, muscles: ['Cardio'], sets: [], cardio: { minutes, distance, calories: minutes * 11 } };
+          }
           const stuck = name === 'Overhead Press';
           const base = START[name] + (stuck ? Math.min(week, 1) : week) * (/(Squat|Deadlift|Leg Press)/.test(name) ? 5 : 2.5);
           return {
@@ -72,7 +77,11 @@ export function makeDemoData() {
             muscles: libraryExercise(name)?.muscles || muscles,
             sets: [0, 1, 2].map((k) => ({ weight: base, reps: Math.max(6, 10 - k + (rnd() > 0.5 ? 1 : 0)) })),
           };
-        }),
+        }).concat(
+          weekdayOf(date) === 3
+            ? [{ id: uid(), name: 'Incline Treadmill Walk', muscles: ['Cardio'], sets: [], cardio: { minutes: 15, distance: 1.3, calories: 120 } }]
+            : []
+        ),
       });
     }
 

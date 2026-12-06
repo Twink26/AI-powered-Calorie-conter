@@ -1,6 +1,17 @@
 import { useState } from 'react';
-import { MUSCLE_GROUPS, exerciseHistory, stalledExercises, weeklyMuscleSets, weeklyRate, weightTrend } from '../metrics';
-import { exerciseNames, formatDate, num, round1, shortDate, sortByDateDesc, todayStr, uid } from '../store';
+import {
+  MUSCLE_GROUPS,
+  cardioText,
+  cardioTotals,
+  distanceUnit,
+  exerciseHistory,
+  stalledExercises,
+  weeklyCardio,
+  weeklyMuscleSets,
+  weeklyRate,
+  weightTrend,
+} from '../metrics';
+import { addDays, exerciseNames, formatDate, num, round1, shortDate, sortByDateDesc, todayStr, uid } from '../store';
 import { LineChart } from './Charts';
 import Icon from './Icon';
 
@@ -108,7 +119,7 @@ function BodyWeight({ data, setData }) {
 
 function MuscleVolume({ data }) {
   const counts = weeklyMuscleSets(data.workouts, todayStr());
-  const groups = MUSCLE_GROUPS.concat(counts.Other ? ['Other'] : []);
+  const groups = MUSCLE_GROUPS.filter((g) => g !== 'Cardio').concat(counts.Other ? ['Other'] : []);
   const max = Math.max(20, ...Object.values(counts));
   return (
     <section className="card">
@@ -138,9 +149,64 @@ function MuscleVolume({ data }) {
   );
 }
 
+function Cardio({ data }) {
+  const { unit } = data.settings;
+  const today = todayStr();
+  const week = cardioTotals(data.workouts, addDays(today, -6), today);
+  const weeks = weeklyCardio(data.workouts, today, 8);
+  const recent = sortByDateDesc(data.workouts)
+    .flatMap((w) => w.exercises.filter((e) => e.cardio).map((e) => ({ ...e, date: w.date })))
+    .slice(0, 5);
+  if (!recent.length) return null;
+  return (
+    <section className="card" aria-label="Cardio">
+      <h2>Cardio</h2>
+      <div className="macro-grid">
+        <div>
+          <div className="stat-label">Last 7 days</div>
+          <div className="stat-value">
+            {Math.round(week.minutes)}
+            <span className="stat-unit"> min</span>
+          </div>
+          <div className="stat-sub">
+            {week.sessions} session{week.sessions === 1 ? '' : 's'} · 150+ min a week is the usual health target
+          </div>
+        </div>
+        <div>
+          <div className="stat-label">Distance · burned</div>
+          <div className="stat-value">
+            {week.distance}
+            <span className="stat-unit"> {distanceUnit(unit)}</span>
+          </div>
+          <div className="stat-sub">{week.calories ? `${Math.round(week.calories)} kcal logged` : 'Add kcal from the machine to track burn'}</div>
+        </div>
+      </div>
+      <LineChart
+        title="Cardio minutes per week"
+        points={weeks.map((w) => ({ label: shortDate(w.end), value: Math.round(w.minutes) }))}
+        unit="min"
+        valueLabel="Minutes"
+        goal={150}
+        goalLabel="150 min"
+      />
+      <ul className="list">
+        {recent.map((e) => (
+          <li key={e.id}>
+            <div className="grow-text">
+              <strong>{e.name}</strong>
+              <div className="muted small">{shortDate(e.date)}</div>
+            </div>
+            <div className="right">{cardioText(e.cardio, unit)}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ExerciseProgress({ data }) {
   const names = exerciseNames(data.workouts);
-  const recentName = sortByDateDesc(data.workouts)[0]?.exercises[0]?.name;
+  const recentName = sortByDateDesc(data.workouts).flatMap((w) => w.exercises).find((e) => !e.cardio)?.name;
   const [selected, setSelected] = useState('');
   const [metric, setMetric] = useState('best1RM');
   const name = names.includes(selected) ? selected : recentName || names[0] || '';
@@ -257,6 +323,7 @@ export default function Progress({ data, setData }) {
       <h1>Progress</h1>
       <BodyWeight data={data} setData={setData} />
       <MuscleVolume data={data} />
+      <Cardio data={data} />
       <ExerciseProgress data={data} />
       <PersonalRecords data={data} />
     </div>

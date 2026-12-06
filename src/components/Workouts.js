@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MUSCLES, exercisesFor, nameKey } from '../exercises';
+import { MUSCLES, exercisesFor, isCardio, nameKey } from '../exercises';
 import {
+  cardioText,
+  distanceUnit,
   estimate1RM,
   exerciseHistory,
+  lastCardio,
   muscleLastTrained,
   musclesOf,
   suggestNext,
-  workoutSetCount,
-  workoutVolume,
+  workoutSummaryText,
 } from '../metrics';
 import { daysBetween, formatDate, num, round1, sortByDateDesc, todayStr, uid } from '../store';
 import { RestTimer } from './ui';
@@ -17,6 +19,10 @@ const emptySet = () => ({ weight: '', reps: '', target: '', done: false });
 
 // Builds an exercise pre-filled from the last session + progressive-overload suggestion.
 function buildExercise(name, muscles, workouts, settings, date) {
+  if (isCardio(muscles)) {
+    // Cardio: one entry of time / distance / calories, with last session as the hint.
+    return { id: uid(), name, muscles, sets: [], cardio: { minutes: '', distance: '', calories: '' }, last: lastCardio(workouts, name, date) };
+  }
   const s = suggestNext(workouts, name, settings, date);
   const count = s?.sets || 3;
   return {
@@ -141,7 +147,7 @@ function ExercisePicker({ data, setData, targets, already, onAdd, onClose }) {
     sortByDateDesc(data.workouts).forEach((w) =>
       w.exercises.forEach((ex) => {
         const k = nameKey(ex.name);
-        if (!seen.has(k)) seen.set(k, { name: ex.name, muscles: musclesOf(ex.name, ex.muscles), date: w.date, sets: ex.sets });
+        if (!seen.has(k)) seen.set(k, { name: ex.name, muscles: musclesOf(ex.name, ex.muscles), date: w.date, sets: ex.sets, cardio: ex.cardio });
       })
     );
     return [...seen.values()];
@@ -229,7 +235,9 @@ function ExercisePicker({ data, setData, targets, already, onAdd, onClose }) {
                     renderRow({
                       name: h.name,
                       muscles: h.muscles,
-                      meta: `${h.muscles.join(', ')} · last ${num(top.weight)} ${unit} × ${num(top.reps)}, ${lastTrainedText(h.date, today).toLowerCase()}`,
+                      meta: `${h.muscles.join(', ')} · last ${
+                        h.cardio ? cardioText(h.cardio, unit) || 'logged' : `${num(top.weight)} ${unit} × ${num(top.reps)}`
+                      }, ${lastTrainedText(h.date, today).toLowerCase()}`,
                     })
                   );
                 })}
@@ -260,6 +268,68 @@ function ExercisePicker({ data, setData, targets, already, onAdd, onClose }) {
       </div>
     </div>
   );
+}
+
+// ---------------- Cardio entry: time / distance / calories ----------------
+function CardioCard({ ex, unit, onChange, onMove, onRemove }) {
+  const c = ex.cardio;
+  const last = ex.last;
+  const dist = distanceUnit(unit);
+  return (
+    <div className="card exercise cardio">
+      <div className="exercise-head">
+        <h3 className="exercise-title">{ex.name}</h3>
+        <div className="exercise-actions">
+          <button type="button" className="icon-btn" aria-label="Move up" onClick={() => onMove(-1)}>
+            <Icon name="up" size={18} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Move down" onClick={() => onMove(1)}>
+            <Icon name="down" size={18} />
+          </button>
+          <button type="button" className="icon-btn danger" aria-label={`Remove ${ex.name}`} onClick={onRemove}>
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+      </div>
+      <div className="exercise-meta">
+        <span className="tag">Cardio</span>
+      </div>
+      {last && (
+        <div className="suggestion">
+          <Icon name="target" size={16} />
+          <span>
+            Last time: {cardioText(last, unit)} <span className="muted">{formatDate(last.date)}</span>
+          </span>
+        </div>
+      )}
+      <div className="cardio-grid">
+        <div className="cardio-field">
+          <span className="field-label">Time (min)</span>
+          <Stepper label={`${ex.name} minutes`} value={c.minutes} placeholder={last?.minutes ? String(last.minutes) : ''} step={5} inputMode="numeric" onChange={(v) => onChange({ minutes: v })} />
+        </div>
+        <div className="cardio-field">
+          <span className="field-label">Distance ({dist})</span>
+          <Stepper label={`${ex.name} distance`} value={c.distance} placeholder={last?.distance ? String(last.distance) : ''} step={0.5} onChange={(v) => onChange({ distance: v })} />
+        </div>
+        <div className="cardio-field">
+          <span className="field-label">Calories (optional)</span>
+          <Stepper label={`${ex.name} calories`} value={c.calories} placeholder={last?.calories ? String(last.calories) : ''} step={10} inputMode="numeric" onChange={(v) => onChange({ calories: v })} />
+        </div>
+      </div>
+      {num(c.minutes) > 0 && num(c.distance) > 0 && (
+        <div className="muted small">
+          Pace {paceText(num(c.minutes), num(c.distance))} per {dist} · {round1((num(c.distance) / num(c.minutes)) * 60)} {dist}/h
+        </div>
+      )}
+    </div>
+  );
+}
+
+function paceText(minutes, distance) {
+  const p = minutes / distance;
+  const m = Math.floor(p);
+  const s = Math.round((p - m) * 60);
+  return s === 60 ? `${m + 1}:00` : `${m}:${String(s).padStart(2, '0')}`;
 }
 
 // ---------------- Step 2: log sets ----------------
@@ -342,15 +412,18 @@ function WorkoutEditor({ data, setData, onDone }) {
           : '';
     const exercises = w.exercises
       .filter((ex) => ex.name.trim())
-      .map((ex) => ({
-        id: ex.id,
-        name: ex.name.trim(),
-        muscles: musclesOf(ex.name, ex.muscles),
-        sets: ex.sets.filter((s) => num(s.reps) > 0).map((s) => ({ weight: num(s.weight), reps: num(s.reps) })),
-      }))
-      .filter((ex) => ex.sets.length);
+      .map((ex) => {
+        const base = { id: ex.id, name: ex.name.trim(), muscles: musclesOf(ex.name, ex.muscles) };
+        if (ex.cardio) {
+          const c = { minutes: num(ex.cardio.minutes), distance: num(ex.cardio.distance), calories: num(ex.cardio.calories) };
+          return c.minutes > 0 || c.distance > 0 ? { ...base, sets: [], cardio: c } : null;
+        }
+        const sets = ex.sets.filter((s) => num(s.reps) > 0).map((s) => ({ weight: num(s.weight), reps: num(s.reps) }));
+        return sets.length ? { ...base, sets } : null;
+      })
+      .filter(Boolean);
     if (!exercises.length) {
-      window.alert('Log at least one set with reps before saving.');
+      window.alert('Log at least one set with reps (or cardio time / distance) before saving.');
       return;
     }
     const cleaned = {
@@ -407,6 +480,18 @@ function WorkoutEditor({ data, setData, onDone }) {
       </div>
 
       {w.exercises.map((ex, idx) => {
+        if (ex.cardio) {
+          return (
+            <CardioCard
+              key={ex.id}
+              ex={ex}
+              unit={unit}
+              onChange={(patch) => updateEx(ex.id, (x) => ({ ...x, cardio: { ...x.cardio, ...patch } }))}
+              onMove={(dir) => moveEx(idx, dir)}
+              onRemove={() => setW((cur) => ({ ...cur, exercises: cur.exercises.filter((e) => e.id !== ex.id) }))}
+            />
+          );
+        }
         const prevBest = bestEver1RM(data.workouts, ex.name, w.id);
         const thisBest = Math.max(0, ...ex.sets.map((s) => estimate1RM(s.weight, s.reps)));
         const isPR = prevBest > 0 && thisBest > prevBest;
@@ -593,6 +678,9 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
         exercises: w.exercises.map((e) => ({
           ...e,
           sets: e.sets.map((s) => ({ weight: String(s.weight), reps: String(s.reps), target: '', done: true })),
+          ...(e.cardio && {
+            cardio: { minutes: String(e.cardio.minutes || ''), distance: String(e.cardio.distance || ''), calories: String(e.cardio.calories || '') },
+          }),
         })),
       },
     }));
@@ -620,7 +708,7 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
         <span className="row center">
           <Icon name="play" size={18} /> Start workout
         </span>
-        <span className="btn-sub">Pick the muscles you're training</span>
+        <span className="btn-sub">Pick the muscles you're training, or cardio</span>
       </button>
 
       {list.length === 0 && <p className="muted">No workouts yet. Start your first one above.</p>}
@@ -639,9 +727,7 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
               <div>
                 <h2>{workoutTitle(w)}</h2>
                 <div className="muted small">
-                  {formatDate(w.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · {workoutSetCount(w)} sets ·{' '}
-                  {Math.round(workoutVolume(w)).toLocaleString()} {unit}
-                  {w.durationMin ? ` · ${w.durationMin} min` : ''}
+                  {formatDate(w.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · {workoutSummaryText(w, unit)}
                 </div>
               </div>
               <div className="row">
@@ -658,6 +744,16 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
             </div>
             <ul className="ex-summary">
               {w.exercises.map((ex) => {
+                if (ex.cardio) {
+                  return (
+                    <li key={ex.id}>
+                      <strong>{ex.name}</strong>
+                      <div>
+                        <span className="set-pill">{cardioText(ex.cardio, unit)}</span>
+                      </div>
+                    </li>
+                  );
+                }
                 const best = Math.max(...ex.sets.map((s) => estimate1RM(s.weight, s.reps)));
                 const pr = hist[ex.name] > 0 && best > hist[ex.name];
                 return (

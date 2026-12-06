@@ -2211,3 +2211,20 @@ details summary {
 .cal-legend i.today {
   box-shadow: 0 0 0 2px var(--accent) inset;
 }
+
+/* ---------- Cardio entries ---------- */
+.cardio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.7rem;
+}
+.cardio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.field-label {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}

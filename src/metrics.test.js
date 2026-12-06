@@ -1,5 +1,10 @@
 import {
   adherence,
+  cardioText,
+  cardioTotals,
+  lastCardio,
+  weeklyCardio,
+  workoutSummaryText,
   estimate1RM,
   estimateTDEE,
   exerciseHistory,
@@ -148,3 +153,21 @@ test('last trained date per muscle', () => {
   expect(last.Chest).toBeUndefined();
 });
 
+
+test('cardio: totals, last session, text, and kept out of strength metrics', () => {
+  const run = (date, minutes, distance, calories = 0) => ({ id: date, name: 'Treadmill Run', muscles: ['Cardio'], sets: [], cardio: { minutes, distance, calories } });
+  const workouts = [
+    { ...w('a', addDays(T, -2), [run(addDays(T, -2), 30, 5, 300), { name: 'Squat', sets: [{ weight: 100, reps: 5 }] }]), durationMin: 70 },
+    w('b', T, [run(T, 20, 3.5)]),
+    w('c', addDays(T, -9), [run(addDays(T, -9), 40, 7)]),
+  ];
+  expect(cardioTotals(workouts, addDays(T, -6), T)).toEqual({ sessions: 2, minutes: 50, distance: 8.5, calories: 300 });
+  expect(lastCardio(workouts, 'Treadmill Run', T)).toMatchObject({ date: addDays(T, -2), minutes: 30, distance: 5 });
+  expect(cardioText({ minutes: 30, distance: 5, calories: 300 }, 'kg')).toBe('30 min · 5 km · 300 kcal');
+  expect(cardioText({ minutes: 30, distance: 0, calories: 0 }, 'lb')).toBe('30 min');
+  expect(workoutSummaryText(workouts[0], 'kg')).toBe('1 sets · 500 kg · 30 min cardio · 70 min total');
+  expect(weeklyCardio(workouts, T, 2).map((x) => x.minutes)).toEqual([40, 50]);
+  // Cardio never shows up as a strength exercise or in sets per muscle.
+  expect(exerciseHistory(workouts, 'Treadmill Run')).toEqual([]);
+  expect(weeklyMuscleSets(workouts, T)).toEqual({ Quads: 1 });
+});

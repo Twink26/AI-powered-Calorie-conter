@@ -21,7 +21,7 @@ export function exerciseHistory(workouts, name) {
   const byDate = {};
   workouts.forEach((w) =>
     w.exercises
-      .filter((ex) => ex.name === name)
+      .filter((ex) => ex.name === name && !ex.cardio)
       .forEach((ex) => {
         const entry = byDate[w.date] || { date: w.date, maxWeight: 0, best1RM: 0, volume: 0, bestSet: null, sets: [] };
         ex.sets.forEach((s) => {
@@ -130,7 +130,7 @@ export function suggestNext(workouts, name, settings, beforeDate) {
 // Exercises with no new estimated-1RM best in their last 3 sessions.
 export function stalledExercises(workouts) {
   const names = new Set();
-  workouts.forEach((w) => w.exercises.forEach((e) => e.name && names.add(e.name)));
+  workouts.forEach((w) => w.exercises.forEach((e) => e.name && !e.cardio && names.add(e.name)));
   const out = {};
   names.forEach((name) => {
     const hist = exerciseHistory(workouts, name);
@@ -286,7 +286,9 @@ export function weeklySummary(data, today) {
         .filter((w) => w.date === d)
         .map((w) => ({
           name: w.name,
-          exercises: w.exercises.map((e) => `${e.name}: ${e.sets.map((s) => `${num(s.weight)}x${num(s.reps)}`).join(', ')}`),
+          exercises: w.exercises.map((e) =>
+            e.cardio ? `${e.name}: ${cardioText(e.cardio, settings.unit)}` : `${e.name}: ${e.sets.map((s) => `${num(s.weight)}x${num(s.reps)}`).join(', ')}`
+          ),
         })),
     });
   }
@@ -307,6 +309,7 @@ export function weeklySummary(data, today) {
     },
     estimated_tdee: tdee.ready ? tdee.tdee : null,
     sets_per_muscle_this_week: weeklyMuscleSets(data.workouts, today),
+    cardio_this_week: cardioTotals(data.workouts, addDays(today, -6), today),
     stalled_exercises: Object.keys(stalledExercises(data.workouts)),
     days,
   };
@@ -324,4 +327,65 @@ export function muscleLastTrained(workouts, today) {
       });
     });
   return last;
+}
+
+// ---------------- Cardio ----------------
+// A cardio entry is an exercise with `cardio: { minutes, distance, calories }` and no sets.
+
+export const distanceUnit = (unit) => (unit === 'lb' ? 'mi' : 'km');
+
+// "30 min · 5 km · 280 kcal" (missing parts are left out).
+export function cardioText(c, unit) {
+  if (!c) return '';
+  const parts = [];
+  if (num(c.minutes) > 0) parts.push(`${round1(num(c.minutes))} min`);
+  if (num(c.distance) > 0) parts.push(`${round1(num(c.distance))} ${distanceUnit(unit)}`);
+  if (num(c.calories) > 0) parts.push(`${Math.round(num(c.calories))} kcal`);
+  return parts.join(' · ');
+}
+
+// Most recent session of this cardio exercise before `beforeDate`.
+export function lastCardio(workouts, name, beforeDate) {
+  const hit = sortByDateDesc(workouts.filter((w) => !beforeDate || w.date < beforeDate))
+    .flatMap((w) => w.exercises.filter((e) => e.cardio && e.name === name).map((e) => ({ date: w.date, ...e.cardio })))
+    .find((c) => num(c.minutes) > 0 || num(c.distance) > 0);
+  return hit || null;
+}
+
+// Totals for cardio done between two dates (inclusive).
+export function cardioTotals(workouts, from, to) {
+  const t = { sessions: 0, minutes: 0, distance: 0, calories: 0 };
+  workouts
+    .filter((w) => w.date >= from && w.date <= to)
+    .forEach((w) =>
+      w.exercises.forEach((e) => {
+        if (!e.cardio) return;
+        t.sessions += 1;
+        t.minutes += num(e.cardio.minutes);
+        t.distance += num(e.cardio.distance);
+        t.calories += num(e.cardio.calories);
+      })
+    );
+  return { ...t, distance: round1(t.distance) };
+}
+
+// Cardio minutes per week for the last `weeks` weeks (oldest first), each week ending on `today`'s weekday.
+export function weeklyCardio(workouts, today, weeks = 8) {
+  const out = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const end = addDays(today, -7 * i);
+    out.push({ end, ...cardioTotals(workouts, addDays(end, -6), end) });
+  }
+  return out;
+}
+
+// "12 sets · 4,560 kg · 25 min cardio · 70 min"
+export function workoutSummaryText(w, unit) {
+  const parts = [];
+  const sets = workoutSetCount(w);
+  if (sets) parts.push(`${sets} sets`, `${Math.round(workoutVolume(w)).toLocaleString()} ${unit}`);
+  const cardioMin = w.exercises.reduce((m, e) => m + (e.cardio ? num(e.cardio.minutes) : 0), 0);
+  if (cardioMin) parts.push(`${round1(cardioMin)} min cardio`);
+  if (w.durationMin) parts.push(`${w.durationMin} min total`);
+  return parts.join(' · ');
 }

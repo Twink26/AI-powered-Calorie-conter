@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { dayNutrition, workoutSetCount, workoutVolume } from '../metrics';
+import { cardioText, dayNutrition, workoutSummaryText } from '../metrics';
 import { addDays, formatDate, getDaily, num, parseDate, round1, toDateStr, todayStr } from '../store';
 import Icon from './Icon';
 
@@ -45,16 +45,13 @@ function DayDetail({ data, date, status, onLogWorkout }) {
           <div className="detail-workout" key={w.id}>
             <div className="row between">
               <strong>{w.name || (w.muscles?.length ? w.muscles.join(' + ') : 'Workout')}</strong>
-              <span className="muted small">
-                {workoutSetCount(w)} sets · {Math.round(workoutVolume(w)).toLocaleString()} {unit}
-                {w.durationMin ? ` · ${w.durationMin} min` : ''}
-              </span>
+              <span className="muted small">{workoutSummaryText(w, unit)}</span>
             </div>
             <ul className="detail-ex">
               {w.exercises.map((ex) => (
                 <li key={ex.id}>
                   <span>{ex.name}</span>
-                  <span className="muted">{ex.sets.map((s) => `${num(s.weight)}×${num(s.reps)}`).join('  ')}</span>
+                  <span className="muted">{ex.cardio ? cardioText(ex.cardio, unit) : ex.sets.map((s) => `${num(s.weight)}×${num(s.reps)}`).join('  ')}</span>
                 </li>
               ))}
             </ul>

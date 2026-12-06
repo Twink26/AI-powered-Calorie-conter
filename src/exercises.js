@@ -19,6 +19,7 @@ export const MUSCLES = [
   'Abductors',
   'Calves',
   'Full body',
+  'Cardio',
 ];
 
 const LIBRARY = [
@@ -288,6 +289,32 @@ const LIBRARY = [
   ['Box Jump', 'Full body,Quads', 'Bodyweight'],
   ['Wall Ball', 'Full body,Quads', 'Other'],
   ['Man Maker', 'Full body', 'Dumbbell'],
+
+  // ---------------- Cardio (logged as time / distance, not sets) ----------------
+  ['Treadmill Run', 'Cardio', 'Treadmill'],
+  ['Treadmill Walk', 'Cardio', 'Treadmill'],
+  ['Incline Treadmill Walk', 'Cardio', 'Treadmill'],
+  ['Outdoor Run', 'Cardio', 'Outdoor'],
+  ['Walking', 'Cardio', 'Outdoor'],
+  ['Hiking', 'Cardio', 'Outdoor'],
+  ['Sprints', 'Cardio', 'Outdoor'],
+  ['Stationary Bike', 'Cardio', 'Bike'],
+  ['Spin Bike', 'Cardio', 'Bike'],
+  ['Recumbent Bike', 'Cardio', 'Bike'],
+  ['Outdoor Cycling', 'Cardio', 'Bike'],
+  ['Assault Bike', 'Cardio', 'Bike'],
+  ['Rowing Machine', 'Cardio', 'Rower'],
+  ['Elliptical', 'Cardio', 'Machine'],
+  ['Stair Climber', 'Cardio', 'Machine'],
+  ['StairMaster', 'Cardio', 'Machine'],
+  ['Ski Erg', 'Cardio', 'Machine'],
+  ['Jump Rope', 'Cardio', 'Rope'],
+  ['Swimming', 'Cardio', 'Pool'],
+  ['Battle Ropes', 'Cardio', 'Rope'],
+  ['HIIT Circuit', 'Cardio', 'Bodyweight'],
+  ['Sled Push', 'Cardio,Quads', 'Sled'],
+  ['Boxing / Bag Work', 'Cardio', 'Other'],
+  ['Sports', 'Cardio', 'Other'],
 ];
 
 export const EXERCISES = LIBRARY.map(([name, muscles, equipment]) => ({ name, muscles: muscles.split(','), equipment }));
@@ -303,6 +330,9 @@ export function libraryExercise(name) {
   const k = nameKey(name);
   return BY_KEY.get(k) || BY_KEY.get(ALIASES[k]) || null;
 }
+
+// Cardio is logged as duration / distance / calories instead of weight × reps.
+export const isCardio = (muscles) => (muscles || []).includes('Cardio');
 
 // Every exercise (library + the user's own) for the given muscles; empty list = all.
 export function exercisesFor(muscles, custom = []) {

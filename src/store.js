@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS = {
 
 export const DEFAULT_DATA = {
   settings: DEFAULT_SETTINGS,
-  // { id, date, name, muscles: [targets], notes, durationMin, exercises: [{ id, name, muscles, sets: [{ reps, weight }] }] }
+  // { id, date, name, muscles: [targets], notes, durationMin, exercises: [{ id, name, muscles, sets: [{ reps, weight }], cardio?: { minutes, distance, calories } }] }
   workouts: [],
   customExercises: [], // the user's own exercises: { id, name, muscles: [..] }
   meals: [], // { id, date, name, type, calories, protein, carbs, fat, source: 'manual' | 'ai' }
@@ -133,7 +133,7 @@ export function sortByDateDesc(list) {
 
 export function exerciseNames(workouts) {
   const names = new Set();
-  workouts.forEach((w) => w.exercises.forEach((ex) => ex.name && names.add(ex.name)));
+  workouts.forEach((w) => w.exercises.forEach((ex) => ex.name && !ex.cardio && names.add(ex.name)));
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 

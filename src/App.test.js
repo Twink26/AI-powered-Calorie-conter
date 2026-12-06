@@ -85,3 +85,30 @@ test('logging by target muscle: picker only offers exercises for those muscles',
   expect(saved.customExercises).toEqual([expect.objectContaining({ name: 'Kayak Row', muscles: ['Back'] })]);
   second.unmount();
 });
+
+test('cardio is logged as time and distance, not sets', () => {
+  render(<App />);
+  nav('Workout');
+  fireEvent.click(screen.getByRole('button', { name: /Start workout/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Cardio/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Continue with Cardio/ }));
+  expect(screen.getByText('Rowing Machine')).toBeInTheDocument();
+  expect(screen.queryByText('Squat')).toBeNull();
+  fireEvent.click(screen.getByText('Treadmill Run').closest('button'));
+  fireEvent.click(screen.getByRole('button', { name: /Add 1 exercise/ }));
+
+  fireEvent.change(screen.getByLabelText('Treadmill Run minutes'), { target: { value: '30' } });
+  fireEvent.change(screen.getByLabelText('Treadmill Run distance'), { target: { value: '5' } });
+  expect(screen.getByText(/Pace 6:00 per km/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Increase Treadmill Run calories/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Finish & save/ }));
+
+  const saved = stored();
+  expect(saved.workouts[0].muscles).toEqual(['Cardio']);
+  expect(saved.workouts[0].exercises[0]).toMatchObject({
+    name: 'Treadmill Run',
+    sets: [],
+    cardio: { minutes: 30, distance: 5, calories: 10 },
+  });
+  expect(screen.getByText('30 min · 5 km · 10 kcal')).toBeInTheDocument();
+});
