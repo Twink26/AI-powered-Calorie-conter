@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { getCoaching } from '../api';
-import { makeDemoData } from '../demoData';
 import {
   adherence,
   dayNutrition,
@@ -14,6 +13,7 @@ import {
 } from '../metrics';
 import { WEEKDAYS, addDays, formatDate, getDaily, num, round1, setDaily, todayStr, uid } from '../store';
 import { backupOverdue, downloadBackup } from './backup';
+import Calendar from './Calendar';
 import FoodScanner from './FoodScanner';
 import Icon from './Icon';
 import { Ring } from './ui';
@@ -181,15 +181,6 @@ export default function Dashboard({ data, setData, onNavigate, sync }) {
         <h1>{greeting()}</h1>
       </div>
 
-      {isEmpty(data) && (
-        <div className="notice action">
-          <Icon name="sparkles" size={20} />
-          <span className="grow">New here? Load 4 weeks of sample data to see everything in action.</span>
-          <button className="btn small" onClick={() => setData(makeDemoData())}>
-            Load sample
-          </button>
-        </div>
-      )}
       {sync?.status === 'off' && (
         <button className="notice action" onClick={() => onNavigate('settings')}>
           <Icon name="phone" size={20} />
@@ -301,6 +292,8 @@ export default function Dashboard({ data, setData, onNavigate, sync }) {
           <p className="muted small">Rest day. Recovery is where you grow.</p>
         )}
       </section>
+
+      <Calendar data={data} onLogWorkout={(date) => onNavigate('workouts', { startFromPlan: true, date })} />
 
       <h2 className="section-title">Insights</h2>
       <div className="insights">

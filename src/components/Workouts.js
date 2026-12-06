@@ -342,7 +342,8 @@ export default function Workouts({ data, setData, navState, clearNavState }) {
 
   useEffect(() => {
     if (navState?.startFromPlan) {
-      if (!data.draft) setData((d) => ({ ...d, draft: newWorkout(d, todayStr(), true) }));
+      // navState.date: logging a workout for a past day picked on the Home calendar.
+      if (!data.draft) setData((d) => ({ ...d, draft: newWorkout(d, navState.date || todayStr(), true) }));
       clearNavState();
     }
   }, [navState, data.draft, setData, clearNavState]);
